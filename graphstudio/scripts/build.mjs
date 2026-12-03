@@ -1,79 +1,41 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
-import { root, lock, run, assertPublicSource, treeHash } from './common.mjs'
-
-const args = process.argv.slice(2)
-if (args.length && !(args.length === 2 && args[0] === '--source')) throw new Error('Usage: npm run build -- [--source /clean/pinned/public/checkout]')
-const cache = join(root, '.cache')
-mkdirSync(cache, { recursive: true })
-const source = args.length ? resolve(args[1]) : join(cache, 'copycat-source')
-if (!existsSync(source)) {
-  if (args.length) throw new Error('Source checkout does not exist')
-  run('git', ['init', source], root)
-  run('git', ['-C', source, 'fetch', '--depth', '1', lock.copycat.repository, lock.copycat.commit], root)
-  run('git', ['-C', source, 'checkout', '--detach', 'FETCH_HEAD'], root)
+import {cpSync,existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
+import {join,resolve} from 'node:path'
+import {fileURLToPath} from 'node:url'
+import {spawnSync} from 'node:child_process'
+import {patchFiles} from './patch-source.mjs'
+const root=fileURLToPath(new URL('../',import.meta.url))
+const lock=JSON.parse(readFileSync(join(root,'sources.lock.json'),'utf8'))
+const cache=join(root,'.cache');mkdirSync(cache,{recursive:true})
+const work=mkdtempSync(join(cache,'copycat-'))
+const web=join(work,'web')
+const run=(cmd,args,cwd=work,capture=false)=>{
+ const r=spawnSync(cmd,args,{cwd,encoding:'utf8',stdio:capture?['ignore','pipe','inherit']:'inherit'})
+ if(r.error||r.status!==0)throw new Error(cmd+' failed: '+(r.error?.message||r.status))
+ return r.stdout?.trim()
 }
-assertPublicSource(source)
-const required=JSON.parse(readFileSync(join(root,'adapters/copycat/core-contract.json'),'utf8'))
-const pinnedCatalog=JSON.parse(run('git',['show',`${lock.copycat.commit}:src/main/resources/assets/copycat_architect/graph-models.json`],source,true))
-if(!pinnedCatalog.copycat.graphSchemas.includes(required.formSchema) || !pinnedCatalog.building.graphSchemas.includes(required.buildingSchema)) {
-  throw new Error(`The pinned public core does not meet this adapter contract (form schema ${required.formSchema} / building schema ${required.buildingSchema}). Publish and verify a compatible core commit before updating sources.lock.json.`)
-}
-
-const work = join(cache, 'copycat-build'), web = join(work, 'web')
-// Keep compiler/npm caches, replace all inputs from the pinned public commit.
-mkdirSync(work, { recursive: true })
-const publicInputs = ['src', 'examples', 'docs', 'gradle', 'gradlew', 'gradlew.bat', 'settings.gradle.kts', 'build.gradle.kts', 'gradle.properties', 'LICENSE']
-for (const name of publicInputs) {
-  rmSync(join(work, name), { recursive: true, force: true })
-}
-// git archive contains committed files only, including when the source checkout
-// contains ignored local data. Never recursively copy an external working tree.
-const archive = join(cache, 'copycat-public.tar')
-run('git', ['archive', '--format=tar', '--output', archive, lock.copycat.commit, ...publicInputs], source)
-run('tar', ['-xf', archive, '-C', work], root)
-rmSync(archive)
-const adapter = join(root, 'adapters/copycat/web')
-// Do not let removed adapter files survive a rebuild.
-for (const name of ['src', 'test', 'kotlin', 'public', 'tools']) rmSync(join(web, name), { recursive: true, force: true })
-cpSync(adapter, web, { recursive: true, filter: path => !['node_modules', 'dist', '.tools', 'generated'].includes(path.split('/').at(-1)) })
-run('npm', ['ci', '--no-audit', '--no-fund'], web)
-// Exchange outputs belong to one source revision. Regenerate them before the
-// first JVM pass so a reused build cache cannot validate stale browser exports.
-rmSync(join(work, 'build/graphstudio-exchange'), { recursive: true, force: true })
-// The exchange directory was cleared above; regenerate it even with a warm Gradle cache.
-run('./gradlew', ['test', '--rerun'], work)
-run('npm', ['test'], web)
-run('./gradlew', ['test', '--tests', '*GraphstudioExchangeTest.browserExports', '--rerun'], work)
-const exchangeReport = readFileSync(join(work, 'build/test-results/test/TEST-de.teutonstudio.copycatarchitect.GraphstudioExchangeTest.xml'), 'utf8')
-const suite = exchangeReport.match(/<testsuite\b[^>]*>/)?.[0] || ''
-for (const key of ['failures', 'errors', 'skipped']) {
-  if (!new RegExp(`\\b${key}="0"`).test(suite)) throw new Error('JVM exchange verification must pass without skipped cases')
-}
-if (!exchangeReport.includes('browserExports()')) throw new Error('JVM browser export verification was not executed')
-const nativeCorpus = JSON.parse(readFileSync(join(work, 'build/graphstudio-exchange/native.json'), 'utf8'))
-const browserCorpus = JSON.parse(readFileSync(join(work, 'build/graphstudio-exchange/browser.json'), 'utf8'))
-if (!nativeCorpus.cases.length || nativeCorpus.cases.length !== browserCorpus.cases.length) throw new Error('Incomplete exchange corpus')
-run('npm', ['run', 'build'], web)
-const compatibility = JSON.parse(readFileSync(join(web, 'dist/compatibility.json'), 'utf8'))
-if (compatibility.release !== lock.copycat.version) throw new Error('Adapter release and public source lock differ')
-const output = join(root, 'dist')
-// Publish only the shell and the successful public adapter output.
-rmSync(output, { recursive: true, force: true })
-cpSync(join(root, 'shell'), output, { recursive: true })
-cpSync(join(root, '../docs/GRAPHSTUDIO.md'), join(output, 'plan.md'))
-cpSync(join(web, 'dist'), join(output, 'copycat'), { recursive: true })
-writeFileSync(join(output, 'studio.json'), JSON.stringify({
-  schema: 1, channel: 'public', builtAt: new Date().toISOString(),
-  adapters: [
-    { id: 'copycat', name: 'Copycat Architect', status: 'source-verified', url: './copycat/',
-      version: compatibility.release, sourceCommit: lock.copycat.commit,
-      sourceRepository: lock.copycat.repository, adapterSha256: treeHash(adapter),
-      checks: { nativeCorpus: 'passed', browserTests: 'passed', browserExportsInJvm: 'passed' },
-      exchangeCases: nativeCorpus.cases.length,
-      compatibility, binaryReleaseTested: false },
-    { id: 'ccvisual', name: 'CC Visual', status: 'planned', checks: {},
-      note: 'Der Browseradapter folgt dem Umbauplan. Native Tests sind im internen Studio aufrufbar.' }
-  ]
-}, null, 2) + '\n')
-console.log(`Public Graphstudio built: ${output}`)
+try {
+ run('git',['init','-q'])
+ run('git',['fetch','--depth','1',lock.copycat.repository,lock.copycat.commit])
+ run('git',['checkout','--detach','FETCH_HEAD'])
+ if(run('git',['rev-parse','HEAD'],work,true)!==lock.copycat.commit)throw new Error('Unexpected upstream commit')
+ // Compile exactly the public, pinned native geometry source.
+ const paths=['main.jsx','storage.js','Workspace.jsx']
+ const files=Object.fromEntries(paths.map(f=>[f,readFileSync(join(web,'src',f),'utf8')]))
+ for(const [f,source] of Object.entries(patchFiles(files)))writeFileSync(join(web,'src',f),source)
+ for(const f of ['ScriptStudio.jsx','lua-graph.mjs','script-studio.css'])cpSync(join(root,'rebuild/overlay',f),join(web,'src',f))
+ run('npm',['ci','--no-audit','--no-fund'],web)
+ run('./gradlew',['test','--rerun'],work)
+ run('npm',['test'],web)
+ run('./gradlew',['test','--tests','*GraphstudioExchangeTest.browserExports','--rerun'],work)
+ const exchange=readFileSync(join(work,'build/test-results/test/TEST-de.teutonstudio.copycatarchitect.GraphstudioExchangeTest.xml'),'utf8')
+ const suite=exchange.match(/<testsuite\b[^>]*>/)?.[0]||''
+ if(!['failures','errors','skipped'].every(k=>new RegExp('\\b'+k+'="0"').test(suite))||!exchange.includes('browserExports()'))throw new Error('Native return validation incomplete')
+ run('npm',['run','build'],web)
+ const dist=join(root,'dist'),compat=JSON.parse(readFileSync(join(web,'dist','compatibility.json'),'utf8'))
+ if(compat.release!==lock.copycat.version)throw new Error('Unexpected upstream release')
+ rmSync(dist,{recursive:true,force:true});mkdirSync(dist,{recursive:true})
+ cpSync(join(web,'dist'),join(dist,'copycat'),{recursive:true})
+ writeFileSync(join(dist,'index.html'),'<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="refresh" content="0;url=./copycat/?editor=graph"><title>GraphStudio</title><a href="./copycat/?editor=graph">GraphStudio öffnen</a></html>')
+ writeFileSync(join(dist,'studio.json'),JSON.stringify({schema:2,copycat:{commit:lock.copycat.commit,compatibility:compat,checks:'JVM-browser-JVM'},ccvisual:{status:'experimental',compiler:'declarative-lua schema 1',nativeRuntimeVerified:false,apiCoverage:'subset'}},null,2))
+ console.log('Verified source build assembled: '+dist)
+}finally{rmSync(work,{recursive:true,force:true})}

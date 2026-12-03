@@ -4,19 +4,14 @@ Wir entwickeln Minecraft-Mods für Technik, Automatisierung und kreatives Bauen.
 
 [TeutonStudio auf Modrinth](https://modrinth.com/organization/teutonstudio)
 
-## Graphstudio
+## GraphStudio
 
-Unser gemeinsamer Arbeitsplatz für Form-, Gebäude- und Programmgraphen.
+Gemeinsamer Arbeitsplatz für Form-, Gebäude- und Programmgraphen.
 
-[Graphstudio öffnen](https://teutonstudio.github.io/.github/) ·
-[Copycat-Formeditor](https://teutonstudio.github.io/.github/copycat/?editor=form) ·
-[Gebäudeeditor](https://teutonstudio.github.io/.github/copycat/?graph=building)
+[Öffentliches GraphStudio](https://teutonstudio.github.io/.github/copycat/?editor=graph) · [Entwicklungszweig für deklarative Lua-Skriptgraphen](https://github.com/TeutonStudio/.github/tree/graphstudio/declarative-lua-rebuild/graphstudio) · [Architektur und Abnahmekriterien](https://github.com/TeutonStudio/.github/blob/graphstudio/declarative-lua-rebuild/docs/GRAPHSTUDIO.md)
 
-Der öffentliche Copycat-Editor und die interne Modtestung werden im
-[Organisationsrepo](https://github.com/TeutonStudio/.github/tree/main/graphstudio)
-zusammengeführt. Der
-[Umbauplan für CC Visual](https://github.com/TeutonStudio/.github/blob/main/docs/GRAPHSTUDIO.md)
-beschreibt die nächsten Schritte.
+Der bisherige öffentliche Editor bleibt bis zum bestandenen Neuaufbau und der Datenmigration bestehen. Der Entwicklungszweig integriert einen ersten CC:Tweaked-Skriptmodus in die Copycat-Oberfläche. Er ist noch kein vollständiger Ersatz.
+
 
 ---
 
