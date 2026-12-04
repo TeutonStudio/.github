@@ -1,6 +1,6 @@
 import { IconSelect } from './IconSelect.jsx'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { areaGraph } from './generated/engine.mjs'
+import { areaGraph } from './studio-engine.mjs'
 import { IntegerField } from './IntegerField.jsx'
 import { areaKey, areaModePatch, areaModes, fitArea, paintArea, rasterLine, rasterRectangle, areaTools } from './area-grid.js'
 

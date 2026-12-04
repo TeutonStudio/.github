@@ -25,7 +25,8 @@ for(const mode of ['form','building']) test(`${mode}: selecting a reference keep
     const selected=result.document.graph.nodes.find(node=>node.id===result.nodeId)
     assert.deepEqual([selected.x,selected.y],[x,y])
     assert.equal(selected.libraryReference.version,2)
-    assert.ok(!result.document.graph.nodes.some(node=>node.id===targetId))
+    if(mode==='form') assert.ok(!result.document.graph.nodes.some(node=>node.id===targetId))
+    else {assert.equal(selected.id,targetId);assert.equal(selected.kind,'GRAPH_REFERENCE')}
     const outgoing=connections(inspect(mode,result.document)).filter(wire=>wire.source===selected.id)
     assert.ok(outgoing.some(wire=>result.document.graph.nodes.find(node=>node.id===wire.target)?.kind===(mode==='form'?'OUTPUT':'BUILDING')))
     for(const node of original.graph.nodes.filter(node=>node.id!==targetId)) {

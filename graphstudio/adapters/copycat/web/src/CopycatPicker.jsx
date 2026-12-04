@@ -8,7 +8,6 @@ import { createCopycatPreviewClient } from './copycat-preview-client.js'
 import { createCopycatThumbnailRenderer } from './copycat-thumbnails.js'
 
 const sources = { empty: 'Grundform', base: 'Grundform', saved: 'Meine gespeicherten Formen', library: 'Formbibliothek' }
-const categories = [['basic', 'Grundformen'], ['saved', 'Gespeicherte Formen']]
 
 function createPreviews() {
   const client = createCopycatPreviewClient()
@@ -76,12 +75,13 @@ function ShapeCard({ option, selected, previews, onSelect, onActivate, versions 
   </button>
 }
 
-export default function CopycatPicker({ mode, savedForms, library, initialId, initialCategory = 'basic', onChoose, onClose }) {
+export default function CopycatPicker({ mode, savedForms, library, initialId, initialCategory = 'basic', basicOnly = false, onChoose, onClose }) {
   const { catalog } = useWorkspace()
+  const categories=basicOnly ? [['basic','Grundformen']] : [['basic','Grundformen'],['saved','Gespeicherte Formen']]
   const dialog = useRef(null)
   const resultsRef = useRef(null)
   const id = useId()
-  const [category, setCategory] = useState(initialCategory)
+  const [category, setCategory] = useState(basicOnly ? 'basic' : initialCategory)
   const [query, setQuery] = useState('')
   const [path, setPath] = useState([])
   const [versionGroup, setVersionGroup] = useState(null)
@@ -91,7 +91,7 @@ export default function CopycatPicker({ mode, savedForms, library, initialId, in
   const [result, setResult] = useState(null)
   const [error, setError] = useState('')
   const [applying, setApplying] = useState(false)
-  const options = useMemo(() => listCopycatOptions({ savedForms, library }), [savedForms, library])
+  const options = useMemo(() => listCopycatOptions({ savedForms, library }).filter(option=>!basicOnly || option.kind==='base'), [savedForms, library, basicOnly])
   const chosen = options.find(option => option.id === chosenId)
   const groups = useMemo(() => copycatGroups(options.filter(option => option.category === category)), [options, category])
   const rows = folderRows(groups,path)

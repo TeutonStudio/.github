@@ -1,10 +1,10 @@
 export const identityOf = entry => entry.documentId || entry.id
 export function migrateEntry(entry) { return { ...entry, documentId:identityOf(entry), version:entry.version || 1 } }
-export function appendVersion(entries, entry, identity) {
+export function appendVersion(entries, entry, identity, knownVersions = []) {
   if(entries.length >= 500) throw new Error('Höchstens 500 gespeicherte Versionen. Zuerst nicht benötigte Versionen löschen.')
   const existing = entries.map(migrateEntry)
   const documentId = identity || crypto.randomUUID()
-  const version = 1 + Math.max(0,...existing.filter(item => identityOf(item) === documentId).map(item => item.version))
+  const version = 1 + Math.max(0,...[...existing,...knownVersions].filter(item => identityOf(item) === documentId).map(item => item.version || 1))
   const next = { ...structuredClone(entry), id:crypto.randomUUID(), documentId, version, savedAt:new Date().toISOString() }
   return [...existing, next]
 }
@@ -69,8 +69,23 @@ export function documentName(workspace, identity, fallback = 'Graph') {
       .sort((a,b) => (b.version || 1) - (a.version || 1))[0]?.name
     || fallback
 }
-export function renameDocument(workspace, identity, value) {
+export function availableDocumentName(workspace, value, identity, ownDraft) {
   const name = validDocumentName(value)
+  const nameKey = value => value.trim().normalize('NFKC').toLocaleLowerCase('de')
+  const expected = nameKey(name)
+  const taken = (owner, fallback) => (!identity || owner !== identity)
+    && nameKey(documentName(workspace, owner, fallback)) === expected
+
+  const versions = [...workspace.graphs, ...workspace.nodeGroups]
+  if (versions.some(entry => taken(identityOf(entry), entry.name || entry.document?.name || 'Graph'))
+      || Object.values(workspace.drafts).some(entry => entry !== ownDraft
+        && taken(entry.fileIdentity, entry.document.name || 'Entwurf'))) {
+    throw new Error(`Der Graphname „${name}“ ist bereits vergeben.`)
+  }
+  return name
+}
+export function renameDocument(workspace, identity, value, ownDraft) {
+  const name = availableDocumentName(workspace, value, identity, ownDraft)
   if (!identity || workspace.documentNames?.[identity] === name) return workspace
   return {...workspace, documentNames: {...workspace.documentNames, [identity]: name}}
 }

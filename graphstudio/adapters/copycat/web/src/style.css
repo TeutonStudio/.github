@@ -530,7 +530,7 @@ button.danger:hover:not(:disabled),.file-list button.delete-armed {color:#fff;ba
 .node-dialog {width:min(1200px,calc(100vw - 24px));height:min(960px,calc(100dvh - 24px));overflow:hidden}
 .node-dialog[open] {display:flex;flex-direction:column}
 .node-dialog > header,.node-dialog > footer {flex:0 0 auto}
-.node-dialog-content {flex:1;min-height:0;overflow:auto;padding:0 4px 14px 0;scrollbar-gutter:stable}
+.node-dialog-content {flex:1;min-height:0;overflow:auto;padding:0 4px 14px;scrollbar-gutter:stable}
 .node-picker-toolbar {display:grid;grid-template-columns:2fr repeat(3,minmax(0,1fr));gap:10px}
 .node-picker-toolbar label,.node-picker-filters label {display:grid;gap:4px;min-width:0;font-size:12px}
 .node-picker-toolbar input,.node-picker-toolbar select,.node-picker-filters select {width:100%;min-width:0}
@@ -662,3 +662,56 @@ svg.icon-select-check {width:14px;height:14px}
 .dormer-inspector .coordinate-grid input { width: 100%; min-width: 0; }
 
 .roof-edge-map{display:block;width:100%;height:220px;background:var(--panel-background,#15212b);border:1px solid var(--border,#526370);margin:8px 0}.roof-edge-cell{fill:#416b6f;stroke:#243e43;stroke-width:.025}.roof-edge-line{cursor:pointer;stroke:#e5a442}.roof-edge-line.facade{stroke:#72b8f5}.roof-edge-line circle{fill:#263a46;stroke-width:.04}.roof-edge-line text{fill:#fff;stroke:none;pointer-events:none}.roof-edge-line.selected line,.roof-edge-line:focus line{stroke:#ffeb6c}.roof-edge-list{max-height:440px;overflow:auto}.roof-edge-list fieldset{min-width:0;margin:8px 0;border:1px solid #526370}.roof-edge-list fieldset.selected{border-color:#ffdf5b}.roof-edge-list label{min-width:0}.roof-edge-list output{font-weight:700}
+
+.lua-preview{white-space:pre-wrap;overflow:auto;padding:16px;min-height:180px;max-height:65vh;font-family:monospace;font-size:13px;color:#d4e4d7}.lua-panel .hint{padding:0 16px}.script-fields{padding:8px;display:grid;gap:6px}.script-fields label{display:grid;gap:4px}.script-fields .button-row{flex-direction:column}.script-fields input{min-width:0;width:100%}
+
+.graph-breadcrumb {display:flex;align-items:center;gap:12px;padding:8px 12px;border-bottom:1px solid #344958;background:#182630;min-width:0}
+.graph-breadcrumb ol {display:flex;align-items:center;gap:10px;list-style:none;padding:0;margin:0;overflow:auto;min-width:0}
+.graph-breadcrumb li {display:flex;align-items:center;gap:8px;white-space:nowrap}
+.graph-breadcrumb li button {display:flex;align-items:center;gap:7px}
+.graph-breadcrumb small {color:#b4cad1;font-size:11px}
+.graph-breadcrumb [aria-current=page] {padding:4px 0}
+.open-reference {width:100%;margin-bottom:10px}
+
+.graph-rename {flex-wrap:wrap}
+.graph-name-error {flex-basis:100%;font-size:12px}
+.save-graph-copy {width:min(440px,calc(100vw - 24px))}
+.save-graph-copy form {display:grid;gap:12px}
+.save-graph-copy input {display:block;width:100%;margin-top:4px}
+
+.script-sequence {display:grid;gap:4px}
+.script-sequence-row {display:flex;align-items:center;gap:3px;white-space:nowrap;font-size:12px}
+.script-sequence-row span {flex:1}
+.script-sequence-row button {flex:0 0 25px;min-width:0;padding:2px 0}
+
+.lua-syntax-fields textarea {
+  width: 100%;
+  resize: vertical;
+  font: 0.9em ui-monospace, monospace;
+  white-space: pre;
+}
+.lua-syntax-fields label { min-width: 0; }
+.diagram-node .lua-syntax-fields textarea { resize: none; }
+
+.lua-edit-link {
+  display: inline-block;
+  margin: 4px 0;
+  padding: 6px 9px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+}
+.lua-node-search { position: relative; }
+.lua-node-search input { width: min(185px, 100%); }
+.lua-node-search ul {
+  position: absolute;
+  z-index: 15;
+  width: min(320px, 80vw);
+  max-height: 220px;
+  overflow: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  background: #172730;
+  border: 1px solid #6b909e;
+}
+.lua-node-search li button { width: 100%; text-align: left; }

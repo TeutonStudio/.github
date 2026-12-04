@@ -1,5 +1,5 @@
 import {splitVector} from './reference-groups.js'
-import {describeNode,newNode,remapBuildingReferences} from './generated/engine.mjs'
+import {describeNode,newNode,remapBuildingReferences} from './studio-engine.mjs'
 import {editNode,inspect,model,replaceNodes} from './model.js'
 
 const operations=[['UNION','∪ Vereinigung'],['INTERSECTION','∩ Schnitt'],['DIFFERENCE','− Differenz'],['SYMMETRIC_DIFFERENCE','△ Symmetrische Differenz'],['ROTATE','Rotieren'],['MIRROR','Spiegeln'],['POSITION','Positionieren'],['TRANSFORM','Transformieren']]

@@ -39,14 +39,14 @@ test('adapter fingerprint changes when browser sources change', () => {
   } finally { rmSync(directory, { recursive: true, force: true }) }
 })
 
-test('only public build directory is uploaded by Pages workflow', () => {
+test('Pages publishes only the checksum-verified release archive', () => {
   const workflow = readFileSync(join(root, '../.github/workflows/graphstudio.yml'), 'utf8')
-  assert.equal((workflow.match(/path: graphstudio\/dist/g) || []).length, 2)
-  assert.ok(!workflow.includes('.internal-dist'))
-  assert.ok(!workflow.includes('npm run internal'))
-  const ignored = readFileSync(join(root, '../.gitignore'), 'utf8')
-  assert.ok(ignored.includes('graphstudio/.internal-dist/'))
-  assert.ok(ignored.includes('graphstudio/.cache/'))
-  assert.ok(ignored.includes('graphstudio/.alpha-dist/'))
-  assert.ok(!workflow.includes('.alpha-dist'))
+  const release = JSON.parse(readFileSync(join(root, 'pages-release.json'), 'utf8'))
+  assert.match(release.tag, /^graphstudio-/)
+  assert.match(release.sha256, /^[a-f0-9]{64}$/)
+  const verify = workflow.indexOf('sha256sum --check --strict')
+  const extract = workflow.indexOf('unzip -q graphstudio-pages.zip -d site')
+  assert.ok(verify >= 0 && verify < extract)
+  assert.match(workflow, /path: site\b/)
+  assert.doesNotMatch(workflow, /\.cache|\.internal-dist|\.alpha-dist/)
 })

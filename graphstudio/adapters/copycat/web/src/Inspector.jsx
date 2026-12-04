@@ -1,3 +1,5 @@
+import {isScript} from './studio-graph.js'
+import {ScriptFields} from './ScriptFields.jsx'
 import { IconSelect } from './IconSelect.jsx'
 import { cardTypeLabel } from './card-types.js'
 import {axisLabel,regionLabel} from './axis-labels.js'
@@ -19,7 +21,7 @@ export function portName(port, node) {
   if(port.id==='defaultSource')return 'Standardwert'
   if(port.id==='resultSource')return 'Ergebnis'
   if(node.kind==='RESULT' && node.resultMode!=='VALUE')node={...node,kind:node.producerKind,resultType:null}
-  if(node.kind==='CONDITIONAL')return ['Wert A · wahr','Boolean','Wert B · falsch'][Number(port.id.replace('in:',''))]
+  if(node.kind==='CONDITIONAL')return ['Wenn wahr','Bedingung','Wenn falsch'][Number(port.id.replace('in:',''))]
   if(node.kind==='BOOLEAN_LOGIC')return `Boolean ${Number(port.id.replace('in:',''))+1}`
   if(port.id.startsWith('semantic:roofEdge:')) { const key=port.id.slice('semantic:roofEdge:'.length).replace(/:source$/,'');const [q,x,z]=key.split(':');return `Fassade · ${['Nord','Ost','Süd','West'][Number(q)]} · X ${x}/Z ${z}` }
   if(port.id==='roofTemplate')return 'Dachvorlage'
@@ -113,6 +115,7 @@ function NumberGrid({ entries, keys, ranges, update, prefix, scale = 1, unit = '
 }
 
 export function NodeFields({ mode, node, document, edit, library, onChooseCopycat, onImportCopycat, onInspectNode }) {
+  if(isScript(node))return <ScriptFields node={node} edit={edit}/>
   const field = (key, label, options, type, min, max) =>
     <Field key={key} label={label} value={node[key]} onChange={value => edit({ [key]: value })} {...{ options, type, min, max }} iconDomain={({rotationAxis:'axis',quarterTurns:'angle',materialMode:'MaterialMode',materialGroup:'group',previewGroup:'group',preview:'preview'})[key] || 'node'} iconContext={{empty:key==='materialGroup'?'first':'all'}} />
   const number = (key, label, min, max) => field(key, label, undefined, 'number', min, max)
@@ -120,8 +123,8 @@ export function NodeFields({ mode, node, document, edit, library, onChooseCopyca
   const source = model.shapes.find(shape => shape.id === (node.inlinePart || node.part)?.source)
   const sourceName = node.inlinePart ? copycatShapeName(node.inlinePart) : node.kind === 'INPUT' ? copycatShapeName(node.part)
     : node.kind === 'SAVED' ? node.savedCopycat?.name : library.forms?.[node.form]?.name || node.form
-  const copycatPicker = <button type="button" className="copycat-source-button" aria-label={mode==='building'?'Referenz auswählen':'Copycat auswählen'} onClick={onChooseCopycat}>
-    <span>{mode==='building'?'Referenz auswählen …':'Copycat auswählen …'}</span><small>{sourceName || 'Grundform oder gespeicherte Form'}</small>
+  const copycatPicker = <button type="button" className="copycat-source-button" aria-label={mode==='building'?'Grundform auswählen':'Copycat auswählen'} onClick={onChooseCopycat}>
+    <span>{mode==='building'?'Grundform auswählen …':'Copycat auswählen …'}</span><small>{sourceName || (mode==='building'?'Grundform':'Grundform oder gespeicherte Form')}</small>
   </button>
   if (mode === 'form') {
     const part = node.part
@@ -158,7 +161,7 @@ export function NodeFields({ mode, node, document, edit, library, onChooseCopyca
   if (node.id === 'empty_wall') return <p className="hint">Standardquelle für eine freie Wandöffnung.</p>
   return <>
     {field('name', 'Knotenname')}
-    {node.kind === 'COPYCAT' && <><div className="copycat-source-row">{copycatPicker}{node.inlinePart && (model.shapes.find(s=>s.id===node.inlinePart.source)?.max || 1)>1 && <IntegerField className="copycat-size" label="Größe" value={node.inlinePart.size || 1} min={1} max={model.shapes.find(s=>s.id===node.inlinePart.source).max} onChange={size=>edit({inlinePart:{...node.inlinePart,size}})}/>}</div><button type="button" onClick={onImportCopycat}>Formdatei laden</button></>}
+    {node.kind === 'COPYCAT' && <><div className="copycat-source-row">{copycatPicker}{node.inlinePart && (model.shapes.find(s=>s.id===node.inlinePart.source)?.max || 1)>1 && <IntegerField className="copycat-size" label="Größe" value={node.inlinePart.size || 1} min={1} max={model.shapes.find(s=>s.id===node.inlinePart.source).max} onChange={size=>edit({inlinePart:{...node.inlinePart,size}})}/>}</div><button type="button" onClick={onImportCopycat}>Formdatei als Graphreferenz laden</button></>}
     <NativeFields {...{ mode, node, edit, document, library, onInspectNode }} />
     {['ROOM', 'STOREY', 'BUILDING'].includes(node.kind) && field('preview', 'Vorschaufilter', viewFilters)}
   </>

@@ -1,4 +1,4 @@
-import { previewGraph, transformDiagnostics } from './generated/engine.mjs'
+import { previewGraph, transformDiagnostics } from './studio-engine.mjs'
 self.onmessage = ({ data: { id, mode, document, library, selected, materials,viewKey } }) => {
   let diagnostics=[]
   // previewGraph validates and evaluates the result itself. Compiling the entire

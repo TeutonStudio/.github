@@ -1,4 +1,5 @@
-import { promoteNumberGraph, editGraphInputs, duplicateGraph, applyGraphDiagram, replaceGraphNodes, exportDocument, editInspectorNode, normalizeDocument, wireModels, compileForm, graphModels, inspectGraph, prepareForm } from './generated/engine.mjs'
+import {importScript,isStudio,markStudio,validateStudio,STUDIO_FORMAT} from './studio-graph.js'
+import { promoteNumberGraph, editGraphInputs, duplicateGraph, applyGraphDiagram, replaceGraphNodes, exportDocument, editInspectorNode, normalizeDocument, wireModels, compileForm, graphModels, inspectGraph, prepareForm } from './studio-engine.mjs'
 
 export const model = { ...graphModels(), mirrorPlanes: wireModels().enums.CopycatMirrorPlane }
 export const defaults = [{ id: 'body', name: 'Body', role: 'surface', priority: 0 }]
@@ -32,10 +33,14 @@ function retainedGraph(document, graph) {
 }
 export function replaceNodes(document, nodes) {
   const candidate = { ...document, graph: { ...document.graph, nodes } }
-  return { ...candidate, graph: retainedGraph(candidate, replaceGraphNodes(nodes.some(node => (node.kind === 'BUILDING' || node.kind === 'RESULT')), document, nodes)) }
+  const result={ ...candidate, graph: retainedGraph(candidate, replaceGraphNodes(nodes.some(node => (node.kind === 'BUILDING' || node.kind === 'RESULT')), document, nodes)) }
+  return isStudio(result)?markStudio(result):result
 }
 
 export function readGraph(raw, mode) {
+  if((raw?.format==='graphstudio.declarative-lua'||raw?.format===STUDIO_FORMAT)&&mode!=='building')throw new Error('Eine gemeinsame Graphkarte im Graphstudio öffnen. Für den Formimport zuerst Geometrie-JSON exportieren.')
+  if(raw?.format==='graphstudio.declarative-lua')return importScript(raw)
+  if(raw?.format===STUDIO_FORMAT){if(raw.studio?.schema!==1)throw new Error('Nicht unterstütztes Graphstudio-Dokumentschema');validateStudio(raw);return raw}
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Eine Graphdatei muss ein JSON-Objekt sein.')
   const bare = Array.isArray(raw.nodes)
   if (!bare && !raw.graph && !Array.isArray(raw.parts) && !raw.wings && !raw.patterns && !raw.palette) {
@@ -56,7 +61,8 @@ export function readGraph(raw, mode) {
 
 export function writeGraph(mode, document) {
   inspect(mode, document)
-  return retainShape(document, normalizeDocument(mode === 'building', document), exportDocument(mode === 'building', document))
+  const result=retainShape(document, normalizeDocument(mode === 'building', document), exportDocument(mode === 'building', document))
+  return isStudio(result)?markStudio(result):result
 }
 
 export function connections(entries) {

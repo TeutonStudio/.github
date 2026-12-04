@@ -1,4 +1,4 @@
-import { previewGraph } from './generated/engine.mjs'
+import { previewGraph } from './studio-engine.mjs'
 import { model, readGraph } from './model.js'
 import { parseMaterial } from './materials.js'
 

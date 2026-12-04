@@ -1,4 +1,6 @@
-export const names = { COPYCAT_OPERATOR:'Copycat-Operator',SEGMENT_OPERATOR:'Segment-Operator',POSITION_OPERATOR:'Positionsoperator',NUMBER_OPERATOR:'Zahlenoperator',RELATION_OPERATOR:'Zahlenvergleich',STATEMENT_OPERATOR:'Booleanoperator', BOOLEAN:'Booleanwert',INT_COMPARE:'Zahlenvergleich',BOOLEAN_LOGIC:'Booleanoperator',CONDITIONAL:'Bedingte Abbildung',ROOF_TEMPLATE:'Dachvorlage',SERVICE_SHAFT_SEGMENT:'Schachtsegment',ELEVATOR_SHAFT_SEGMENT:'Aufzugssegment', REFERENCE:'Referenz',VECTOR_SPLIT:'Position zerlegen',
+import {conditionName} from './condition-node.js'
+import {scriptNames} from './studio-graph.js'
+export const names = { ...scriptNames, LUA_IF:conditionName, COPYCAT_OPERATOR:'Copycat-Operator',SEGMENT_OPERATOR:'Segment-Operator',POSITION_OPERATOR:'Positionsoperator',NUMBER_OPERATOR:'Zahlenoperator',RELATION_OPERATOR:'Zahlenvergleich',STATEMENT_OPERATOR:'Booleanoperator', BOOLEAN:'Booleanwert',INT_COMPARE:'Zahlenvergleich',BOOLEAN_LOGIC:'Booleanoperator',CONDITIONAL:conditionName,ROOF_TEMPLATE:'Dachvorlage',SERVICE_SHAFT_SEGMENT:'Schachtsegment',ELEVATOR_SHAFT_SEGMENT:'Aufzugssegment', REFERENCE:'Referenz',VECTOR_SPLIT:'Position zerlegen',
   INT_ADD: 'Anzahl addieren',
   INT_SUBTRACT: 'Anzahl subtrahieren',
   INT_MULTIPLY: 'Anzahl multiplizieren',
@@ -24,6 +26,6 @@ export const names = { COPYCAT_OPERATOR:'Copycat-Operator',SEGMENT_OPERATOR:'Seg
   COPYCAT_UNION: 'Copycat-Vereinigung', COPYCAT_INTERSECTION: 'Copycat-Schnitt', COPYCAT_DIFFERENCE: 'Copycat-Differenz', COPYCAT_SYMMETRIC_DIFFERENCE: 'Symmetrische Copycat-Differenz',
   SEGMENT_MIRROR: 'Segment spiegeln', SEGMENT_ROTATE: 'Segment rotieren',
   SEGMENT_UNION: 'Segment-Vereinigung', SEGMENT_INTERSECTION: 'Segment-Schnitt', SEGMENT_DIFFERENCE: 'Segment-Differenz', SEGMENT_SYMMETRIC_DIFFERENCE: 'Symmetrische Segment-Differenz',
-  COPYCAT: 'Copycat', SEGMENT: 'Wandsegment', PATTERN: 'Wandmuster', FLOOR: 'Boden', CEILING: 'Decke',
+  COPYCAT: 'Copycat-Grundform', SEGMENT: 'Wandsegment', PATTERN: 'Wandmuster', FLOOR: 'Boden', CEILING: 'Decke',
   RESULT:'Ergebnis', GROUP_INPUT:'Gruppeneingang', GRAPH_REFERENCE:'Graphreferenz', ROOM: 'Raum', STOREY: 'Geschoss', ROOF: 'Dach', BUILDING: 'Gebäude'
 }

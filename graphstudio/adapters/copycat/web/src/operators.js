@@ -1,5 +1,5 @@
 import { model, inspect, replaceNodes } from './model.js'
-import { authoringBuildingNode,newNode } from './generated/engine.mjs'
+import { authoringBuildingNode,newNode } from './studio-engine.mjs'
 import { semanticType } from './port-styles.js'
 export const families=model.operators
 export const symbols={VALUE:'≔',UNION:'∪',INTERSECTION:'∩',DIFFERENCE:'∖',SYMMETRIC_DIFFERENCE:'△',INVERT:'∁',ROTATE:'↻',MIRROR:'↔',TRANSLATE:'↦',ADD:'+',SUBTRACT:'−',MULTIPLY:'×',SCALE:'×',DIVIDE:'÷',REMAINDER:'mod',MIN:'min',MAX:'max',ABS:'| |',EQUAL:'=',NOT_EQUAL:'≠',LESS:'<',LESS_EQUAL:'≤',GREATER:'>',GREATER_EQUAL:'≥',DIVISIBLE:'∣',AND:'∧',OR:'∨',XOR:'⊻',NOT:'¬',IMPLIES:'⇒',EQUIVALENT:'⇔'}

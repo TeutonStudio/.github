@@ -1,4 +1,4 @@
-import { newNode } from './generated/engine.mjs'
+import { newNode } from './studio-engine.mjs'
 import { loadBuildingCopycat, loadFormCopycatWithMaterials } from './copycat-library.js'
 import { formGroups, inspect, model, readGraph, replaceNodes, writeGraph } from './model.js'
 

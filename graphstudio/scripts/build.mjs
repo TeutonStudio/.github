@@ -66,14 +66,15 @@ cpSync(join(web, 'dist'), join(output, 'copycat'), { recursive: true })
 writeFileSync(join(output, 'studio.json'), JSON.stringify({
   schema: 1, channel: 'public', builtAt: new Date().toISOString(),
   adapters: [
-    { id: 'copycat', name: 'Copycat Architect', status: 'source-verified', url: './copycat/',
+    { id: 'copycat', name: 'Graphstudio · Geometrie und Lua', status: 'source-verified', url: './copycat/',
+      browserDocument: {format:'graphstudio.graph',schema:1,luaRuntimeVerified:false},
       version: compatibility.release, sourceCommit: lock.copycat.commit,
       sourceRepository: lock.copycat.repository, adapterSha256: treeHash(adapter),
       checks: { nativeCorpus: 'passed', browserTests: 'passed', browserExportsInJvm: 'passed' },
       exchangeCases: nativeCorpus.cases.length,
       compatibility, binaryReleaseTested: false },
-    { id: 'ccvisual', name: 'CC Visual', status: 'planned', checks: {},
-      note: 'Der Browseradapter folgt dem Umbauplan. Native Tests sind im internen Studio aufrufbar.' }
+    { id: 'ccvisual', name: 'CC Visual', status: 'experimental-in-shared-card', checks: {},
+      note: 'Deklarative Lua-Erzeugung in derselben Graphkarte. Native CCVisual- und Minecraft-Laufzeitabnahme weiterhin offen.' }
   ]
 }, null, 2) + '\n')
 console.log(`Public Graphstudio built: ${output}`)

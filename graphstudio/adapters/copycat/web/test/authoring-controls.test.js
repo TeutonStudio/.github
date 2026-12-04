@@ -2,7 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {newNode,describeNode,previewGraph} from '../src/generated/engine.mjs'
 import {legacyCard,newCard} from '../src/cards.js'
-import {replaceNodes,editNode,model,inspect} from '../src/model.js'
+import {replaceNodes,editNode,model,inspect,applyWires,connections,readGraph,writeGraph} from '../src/model.js'
+import {setGeometryConditionMode} from '../src/geometry-condition.js'
+import {groupViews,viewWires} from '../src/reference-groups.js'
+import {duplicateNodes} from '../src/studio-actions.js'
+import {selectProgram} from '../src/studio-graph.js'
 import {nodePreview,pickerEntries} from '../src/node-picker.js'
 import {nodeControls,configureNode,configureDocument} from '../src/node-controls.js'
 import {directionLabel,regionLabel} from '../src/axis-labels.js'
@@ -48,6 +52,46 @@ test('conditional scalar preview selects one branch and Boolean NOT changes its 
  d=configureDocument('building',d,'logic','operation','NOT')
  assert.equal(describeNode(true,d,'logic').ports.length,1)
  assert.equal(previewGraph(true,d,{forms:{},modules:{}},'logic').value,'Boolean: Falsch')
+})
+test('a folded native conditional routes all four values and keeps its connections and export compatible',()=>{
+ let d=newCard()
+ d=replaceNodes(d,[...d.graph.nodes,
+   ...[1,2,3,4].map(countValue=>n('INT','value'+countValue,{countValue})),
+   n('BOOLEAN','b1',{booleanValue:true}),n('BOOLEAN','b2',{booleanValue:false}),
+   n('CONDITIONAL','pick',{inputs:['value1','b1','value4']})
+ ])
+ const roundTrip=d=>readGraph(JSON.parse(JSON.stringify(writeGraph('building',d))),'building')
+ let expanded=roundTrip(setGeometryConditionMode(d,'pick',true))
+ let entries=inspect('building',expanded)
+ const [view]=groupViews(expanded,entries)
+ assert.equal(view.id,'pick')
+ assert.deepEqual(view.ports.map(port=>port.source),['value1','b1','','','','value4'])
+ assert.deepEqual(setGeometryConditionMode(expanded,'pick',false).graph.nodes.find(node=>node.id==='pick').inputs,['value1','b1','value4'])
+ const additions=[[2,'value2'],[3,'b2'],[4,'value3']].flatMap(([index,source])=>view.ports[index].targets.map(target=>({...target,source})))
+ expanded=roundTrip(applyWires('building',expanded,entries,[...connections(entries),...additions]))
+ entries=inspect('building',expanded)
+ assert.equal(viewWires(connections(entries),groupViews(expanded,entries)).filter(wire=>wire.source==='b2').length,1)
+ for(const [b1,b2,expected] of [[true,false,1],[true,true,2],[false,true,3],[false,false,4]]) {
+   const changed=replaceNodes(expanded,expanded.graph.nodes.map(node=>node.id==='b1'?{...node,booleanValue:b1}:node.id==='b2'?{...node,booleanValue:b2}:node))
+   assert.equal(previewGraph(true,changed,{forms:{},modules:{}},'pick').value,'Ganzzahl: '+expected)
+ }
+ assert.throws(()=>setGeometryConditionMode(expanded,'pick',false),/zusätzlichen Verbindungen/)
+ const duplicated=duplicateNodes('building',expanded,view.nodes,['copy','left','right'],false)
+ const duplicate=groupViews(duplicated,inspect('building',duplicated)).find(group=>group.id==='copy')
+ assert.equal(duplicate.ports.length,6)
+ assert.ok(duplicate.ports.every(port=>!port.source))
+})
+test('an unfinished four-way geometry switch can be edited in a Lua card',()=>{
+ let d=selectProgram(newCard())
+ d=replaceNodes(d,[...d.graph.nodes,n('CONDITIONAL','pick'),n('BOOLEAN','b2')])
+ d=setGeometryConditionMode(d,'pick',true)
+ const entries=inspect('building',d)
+ const [view]=groupViews(d,entries)
+ assert.equal(view.ports.length,6)
+ const second=view.ports[3].targets.map(target=>({...target,source:'b2'}))
+ const saved=writeGraph('building',applyWires('building',d,entries,[...connections(entries),...second]))
+ const restored=readGraph(JSON.parse(JSON.stringify(saved)),'building')
+ assert.equal(groupViews(restored,inspect('building',restored))[0].ports[3].source,'b2')
 })
 test('Positionsoperator can switch into and out of the folded three-output operation',()=>{
  let d=legacyCard();d=replaceNodes(d,[...d.graph.nodes,n('POSITION','p'),n('POSITION_ADD','op',{inputs:['p','p']})])

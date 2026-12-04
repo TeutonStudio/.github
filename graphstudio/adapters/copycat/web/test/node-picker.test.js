@@ -53,3 +53,17 @@ test('Transformieren is selected within each operator family and is not a separa
   assert.equal(selected.length,defaults.length)
  }
 })
+
+test('native and Lua conditions share one catalogue card with mode-specific sockets and filters',()=>{
+ const entries=pickerEntries(kinds('building'),'building',{},model.nodeProperties.building)
+ const [condition]=selectPickerEntries(entries,{query:'Bedingte Abbildung'})
+ assert.equal(entries.filter(entry=>entry.family==='condition').length,1)
+ assert.equal(condition.label,'Wenn … dann … sonst')
+ assert.equal(condition.kind,'CONDITIONAL')
+ assert.deepEqual(condition.preview.ports.map(port=>port.id),['in:0','in:1','in:2'])
+ const [script]=selectPickerEntries(entries,{query:'Bedingung',category:'script'})
+ assert.equal(script.kind,'LUA_IF')
+ assert.deepEqual(script.preview.ports.map(port=>port.id),['yes','condition','no'])
+ const selected=pickerEntries(kinds('building'),'building',{},model.nodeProperties.building,{condition:'LUA_IF'})
+ assert.equal(selected.find(entry=>entry.family==='condition').kind,'LUA_IF')
+})

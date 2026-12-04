@@ -1,16 +1,21 @@
+import {geometryConditionView} from './condition-node.js'
+import {withReferenceSource,sameSource} from './reference-sources.js'
+import {graphCardEntry} from './cards.js'
 import {axisLabel} from './axis-labels.js'
+import {isStudio,isScript,isProgram,resultOf,geometryDocument,markStudio} from './studio-graph.js'
 import { previewCopycatOption } from './copycat-options.js'
-import { newNode,previewGraph,remapBuildingReferences,compileForm,normalizeDocument,wireModels } from './generated/engine.mjs'
+import { newNode,previewGraph,remapBuildingReferences,compileForm,normalizeDocument,wireModels } from './studio-engine.mjs'
 import { applyWires,connections,inspect,model,position,replaceNodes,editNode } from './model.js'
 import { identityOf } from './documents.js'
 import { insertNodeGroup,mergeLibraries } from './node-groups.js'
 import { insertFormReference,referenceDisabled } from './studio-actions.js'
 
 const fresh=prefix=>`${prefix}_${crypto.randomUUID().replaceAll('-','').slice(0,14)}`
+const stableId=value=>{let hash=2166136261;for(const c of JSON.stringify(value))hash=Math.imul(hash^c.charCodeAt(0),16777619);return 'form_'+(hash>>>0).toString(16)}
 const anchor=nodes=>({x:Math.min(...nodes.map(n=>n.x || 0)),y:Math.min(...nodes.map(n=>n.y || 0))})
 export function groupViews(document,entries) {
   const byId=new Map(entries.map(entry=>[entry.node.id,entry])), wires=connections(entries)
-  return (document.graph.nodeGroups || []).filter(group=>group.libraryReference || group.presentation==='vectorSplit').map(group=>{
+  const groups=(document.graph.nodeGroups || []).filter(group=>group.libraryReference || group.presentation==='vectorSplit').map(group=>{
     const members=group.nodes.map(id=>byId.get(id)).filter(Boolean), ids=new Set(group.nodes),face=group.graphInterface
     const ports=face ? face.inputs.flatMap(input=>{
       const target=input.targets[0], member=members[target?.member],port=member?.ports.find(p=>p.id===target.port)
@@ -21,6 +26,12 @@ export function groupViews(document,entries) {
     }) : members.filter(member=>member.outputType && (!wires.some(w=>w.source===member.node.id && ids.has(w.target)) || wires.some(w=>w.source===member.node.id && !ids.has(w.target)))).map(member=>({id:member.node.id,name:member.node.name || member.node.id,type:member.outputType}))
     return {...group,members,ports,outputs,position:anchor(members.map(member=>member.node)),previewId:outputs[0]?.id || members[0]?.node.id}
   })
+  const hidden=new Set(groups.flatMap(group=>group.nodes))
+  const conditions=document.graph.nodes
+    .filter(node=>node.studioFourWay===true && !hidden.has(node.id))
+    .map(node=>geometryConditionView(byId.get(node.id),byId))
+    .filter(Boolean)
+  return [...groups,...conditions]
 }
 export function resolveViewConnection(connection,groups) {
   const sourceGroup=groups.find(g=>g.id===connection.source), targetGroup=groups.find(g=>g.id===connection.target)
@@ -73,7 +84,7 @@ function scopeLibrary(entry,namespace,currentLibrary) {
   return {scope,library,palette:Object.fromEntries(Object.entries(palette).map(([key,value])=>[roles[key],value]))}
 }
 export function libraryReferenceEntries(library) {
-  return [...Object.entries(library.forms || {}).map(([key,document])=>({id:`libraryForm:${key}`,documentId:`libraryForm:${key}`,key,name:document.name || key,version:document.version || 1,mode:'form',document,collection:'libraryForms',type:'Form'})),...Object.entries(library.modules || {}).map(([key,module])=>({id:`libraryModule:${key}`,documentId:`libraryModule:${key}`,key,name:module.name || key,version:module.version || 1,mode:'building',module,collection:'libraryModules',type:'Segment'})),...Object.entries(library.graphs || {}).map(([key,definition])=>({id:`libraryGraph:${key}`,documentId:key.replace(/@[^@]+$/,''),version:Number(key.match(/@(\d+)$/)?.[1]||1),key,name:definition.document.name||key,mode:'building',document:definition.document,library:{forms:definition.forms,modules:definition.modules},collection:'libraryGraphs',type:definition.document.graph.nodes.some(n=>n.kind==='GROUP_INPUT')?'Gruppe':'Graphdefinition'}))]
+  return [...Object.entries(library.forms || {}).map(([key,document])=>({id:`libraryForm:${key}`,documentId:`libraryForm:${document.id || key.replace(/@\d+$/,'')}`,key,name:document.name || key,version:Number(key.match(/@(\d+)$/)?.[1] || document.version || 1),mode:'form',document,collection:'libraryForms',type:'Form'})),...Object.entries(library.modules || {}).map(([key,module])=>({id:`libraryModule:${key}`,documentId:`libraryModule:${module.id || key.replace(/@\d+$/,'')}`,key,name:module.name || key,version:Number(key.match(/@(\d+)$/)?.[1] || module.version || 1),mode:'building',module,collection:'libraryModules',type:'Segment'})),...Object.entries(library.graphs || {}).map(([key,definition])=>({id:`libraryGraph:${key}`,documentId:key.replace(/@[^@]+$/,''),version:Number(key.match(/@(\d+)$/)?.[1]||1),key,name:definition.document.name||key,mode:'building',document:definition.document,library:{forms:definition.forms,modules:definition.modules},collection:'libraryGraphs',type:definition.document.graph.nodes.some(n=>n.kind==='GROUP_INPUT')?'Gruppe':'Graphdefinition'}))]
 }
 function bareBuilding() {return {schema:2,name:'Vorschau',graph:{schema:1,nodes:[{id:'empty_wall',kind:'SEGMENT',block:'minecraft:air',length:1},{id:'result',kind:'BUILDING',name:'Ergebnis'}]}}}
 export function previewReferenceEntry(entry,library) {
@@ -103,10 +114,12 @@ export function buildingTemplate(entry) {
   const nodes=entry.nodes.map(node=>{
     const target=newNode(true,remapKind[node.kind] || node.kind,node.id,node.x || 0,node.y || 0,true)
     if(['INPUT','SAVED'].includes(node.kind)) {
-      const key=`${fresh('form')}@1`,id=key.split('@')[0],form={schema:3,id,version:1,name:node.name || entry.name,groups:entry.groups,graph:{schema:entry.document?.graph?.schema || 2,nodes:[structuredClone(node),{id:'ref_output',kind:'OUTPUT',inputs:[node.id]}]}}
+      const id=stableId([node,entry.groups]),key=`${id}@1`,form={schema:3,id,version:1,name:node.name || entry.name,groups:entry.groups,graph:{schema:entry.document?.graph?.schema || 2,nodes:[structuredClone(node),{id:'ref_output',kind:'OUTPUT',inputs:[node.id]}]}}
       const source=replaceNodes(form,form.graph.nodes)
       // Resolve only this leaf; operators and external inputs remain native nodes.
-      forms[key]={...source,parts:compileForm(source)}
+      const compiled={...source,parts:compileForm(source)}
+      if(forms[key] && !sameSource({document:forms[key]},{document:compiled}))throw new Error('Formquelle kollidiert: '+key)
+      forms[key]=compiled
       const surfaces=Object.fromEntries(Object.entries(entry.materials || {}).filter(([,value])=>value))
       return {...target,form:key,surfaces:Object.keys(surfaces).length?surfaces:null}
     }
@@ -122,8 +135,10 @@ export function buildingTemplate(entry) {
     const target=ids.get(wire.target),slot=Number(wire.port)
     return {...wire,port:buildingInputPort(target.kind,slot)}
   })
-  const graphInterface=entry.graphInterface && {...entry.graphInterface,inputs:entry.graphInterface.inputs.map(input=>({...input,type:{shape:'COPYCAT',position:'POSITION',rotation:'ROTATION',mirroring:'MIRRORING',transformation:'TRANSFORMATION'}[input.type] || input.type,targets:input.targets.map(target=>({...target,port:buildingInputPort(entry.nodes[target.member].kind,Number(target.port))}))})),outputs:entry.graphInterface.outputs.map(output=>({...output,type:{shape:'COPYCAT',position:'POSITION',rotation:'ROTATION',mirroring:'MIRRORING',transformation:'TRANSFORMATION'}[output.type] || output.type}))}
-  return {...entry,graphInterface,mode:'building',nodes,wires,library:{...(entry.library || {}),forms},palette:{...wireModels().Building.default.palette,...Object.fromEntries((entry.groups || []).map(group=>[group.id,entry.materials?.[group.id] || 'minecraft:stone']))}}
+  const convertInterface=face=>face && {...face,inputs:face.inputs.map(input=>({...input,type:{shape:'COPYCAT',position:'POSITION',rotation:'ROTATION',mirroring:'MIRRORING',transformation:'TRANSFORMATION'}[input.type] || input.type,targets:input.targets.map(target=>({...target,port:buildingInputPort(entry.nodes[target.member].kind,Number(target.port))}))})),outputs:face.outputs.map(output=>({...output,type:{shape:'COPYCAT',position:'POSITION',rotation:'ROTATION',mirroring:'MIRRORING',transformation:'TRANSFORMATION'}[output.type] || output.type}))}
+  const graphInterface=convertInterface(entry.graphInterface)
+  const nodeGroups=(entry.nodeGroups || []).map(group=>({...group,graphInterface:convertInterface(group.graphInterface)}))
+  return {...entry,graphInterface,nodeGroups,mode:'building',nodes,wires,library:{...(entry.library || {}),forms},palette:{...wireModels().Building.default.palette,...Object.fromEntries((entry.groups || []).map(group=>[group.id,entry.materials?.[group.id] || 'minecraft:stone']))}}
 }
 function insertGroup({mode,document,library,materials,entry,placement}) {
   const groupId=fresh('reference'), meta=reference(entry)
@@ -154,6 +169,8 @@ function insertGroup({mode,document,library,materials,entry,placement}) {
 export function insertSavedReference({mode,document,library,materials,entry,currentIdentity,targetId}) {
   const reason=referenceDisabled(entry,currentIdentity,false,mode)
   if(reason) throw new Error(reason)
+  if(mode==='building' && entry.mode==='form' && entry.collection!=='nodeGroups') entry=graphCardEntry(entry,library)
+  if(isStudio(entry.document))return insertStudioReference({document,library,materials,entry,targetId})
   if(mode==='building' && entry.document?.graph && entry.mode!=='form' && !(entry.collection==='nodeGroups'&&Array.isArray(entry.nodes))) return insertGraphReference({document,library,materials,entry,targetId})
   const originalEntries=inspect(mode,document), originalGroups=groupViews(document,originalEntries), oldGroup=originalGroups.find(group=>group.id===targetId)
   const oldNode=originalEntries.find(entry=>entry.node.id===targetId)?.node,placement=oldGroup?.position || (oldNode?{x:oldNode.x,y:oldNode.y}:null)
@@ -176,7 +193,51 @@ export function insertSavedReference({mode,document,library,materials,entry,curr
     if(port) wires.push({source:wire.source,target:port.targetNode,port:port.targetPort})
   }
   if(removed.size) result.document=applyWires(mode,result.document,nextEntries,wires)
+  if(mode==='building' && ['nodeGroups','libraryModules'].includes(entry.collection)) result.document=withReferenceSource(result.document,graphCardEntry(entry,library),library)
   return result
+}
+
+// Mixed cards are frozen, typed reference groups. Geometry-only definitions keep
+// the established native GRAPH_REFERENCE path above and its version semantics.
+function insertStudioReference({document,library,materials,entry,targetId}) {
+ document=withReferenceSource(document,entry,library)
+ const root=resultOf(entry.document),before=document.graph.nodeGroups?.find(g=>g.id===targetId)
+ const beforeNode=document.graph.nodes.find(n=>n.id===targetId)
+ if(targetId&&!before&&!beforeNode)throw new Error('Der zu ersetzende Knoten existiert nicht mehr.')
+ if(beforeNode?.resultType)throw new Error('Eine gemischte Referenz als eigenen Knoten einfügen und mit dem Ergebniseingang verbinden.')
+ const groupId=before?.id||beforeNode?.id||fresh('reference'),oldIds=new Set(before?.nodes || (beforeNode?[beforeNode.id]:[]))
+ const oldRows=inspect('building',document),oldWires=connections(oldRows)
+ const oldViews=groupViews(document,oldRows),oldView=oldViews.find(g=>g.id===before?.id) || (beforeNode?{position:{x:beforeNode.x,y:beforeNode.y},ports:oldRows.find(r=>r.node.id===beforeNode.id).ports}:null)
+ const outside=oldWires.filter(w=>oldIds.has(w.source)&&!oldIds.has(w.target))
+ const incoming=oldView?.ports.filter(p=>p.source&&!oldIds.has(p.source))||[]
+ const kept=oldWires.filter(w=>!oldIds.has(w.source)&&!oldIds.has(w.target))
+ let base=oldIds.size?applyWires('building',document,oldRows,kept,[...oldIds]):document
+ const scoped=scopeLibrary(entry,'r_'+groupId.slice(-8),library)
+ let source=entry.document.graph.nodes.filter(n=>n.id!=='empty_wall'&&!n.resultType)
+ let output=isProgram(root)?root.resultSource:root.resultMode==='VALUE'?root.resultSource:root.id
+ if(!isProgram(root)&&root.resultMode!=='VALUE')source.push({...root,kind:root.producerKind,resultType:null,resultMode:null,producerKind:null})
+ if(!output||!source.some(n=>n.id===output))throw new Error('Die Referenz benötigt ein verbundenes Ergebnis')
+ const ids=Object.fromEntries(source.map(n=>[n.id,fresh('refnode')])),origin=anchor(source)
+ const point=oldView?.position||{x:position(Math.max(...base.graph.nodes.map(n=>n.x||0))+280),y:100}
+ const nodes=source.map(n=>({...scoped.scope(n),...scoped.scope(remapBuildingReferences(n,ids)),id:ids[n.id],x:position(point.x+(n.x||0)-origin.x),y:position(point.y+(n.y||0)-origin.y)}))
+ const parameters=source.filter(n=>n.kind==='GROUP_INPUT')
+ const graphInterface={inputs:parameters.map(n=>({id:n.id,name:n.name,type:n.valueType,targets:[{member:source.indexOf(n),port:'defaultSource'}]})),outputs:[{id:'result',name:entry.name,type:isProgram(root)?'SCRIPT':root.resultType,member:source.findIndex(n=>n.id===output)}]}
+ const group={id:groupId,name:entry.name,nodes:nodes.map(n=>n.id),studio:true,libraryReference:reference(entry),graphInterface}
+ const definitions={...base.graph.graphDefinitions}
+ for(const [key,value]of Object.entries(entry.document.graph.graphDefinitions||{})) {
+  if(definitions[key]&&JSON.stringify(definitions[key])!==JSON.stringify(value))throw new Error('Unveränderliche Graphreferenz kollidiert: '+key)
+  definitions[key]=structuredClone(value)
+ }
+ let next=replaceNodes(markStudio({...base,palette:{...normalizeDocument(true,base).palette,...scoped.palette},graph:{...base.graph,schema:14,graphDefinitions:definitions,nodeGroups:[...(base.graph.nodeGroups||[]),group]}}),[...base.graph.nodes,...nodes])
+ let rows=inspect('building',next),wires=connections(rows)
+ for(const wire of outside)wires.push({...wire,source:ids[output]})
+ const newView=groupViews(next,rows).find(g=>g.id===groupId)
+ for(const port of incoming) {
+  const replacement=newView.ports.find(p=>p.name===port.name)
+  if(replacement)wires=[...wires.filter(w=>w.target!==replacement.targetNode||w.port!==replacement.targetPort),{source:port.source,target:replacement.targetNode,port:replacement.targetPort}]
+ }
+ next=applyWires('building',next,rows,wires)
+ return {document:next,library:scoped.library,materials,nodeId:groupId}
 }
 export function splitVector(mode,document,nodeId,origin={x:40,y:40}) {
   const source=document.graph.nodes.find(n=>n.id===nodeId),ids=['X','Y','Z'].map(axis=>fresh(`vector_${axis}`)),groupId=fresh('vector_split')
@@ -192,7 +253,25 @@ function insertGraphReference({document,library,materials,entry,targetId}) {
  const result=entry.document.graph.nodes.find(n=>n.resultType) || entry.document.graph.nodes.find(n=>n.kind==='BUILDING')
  const type=result.resultType || 'BUILDING',key=`${identityOf(entry)}@${entry.version||1}`
  const before=document.graph.nodes.find(n=>n.id===targetId)
- if(targetId && !before)throw new Error('Die Referenz ist nicht mehr vorhanden.')
+ if(targetId && !before) {
+  const group=groupViews(document,inspect('building',document)).find(g=>g.id===targetId)
+  if(!group)throw new Error('Der zu ersetzende Knoten existiert nicht mehr.')
+  const rows=inspect('building',document),wires=connections(rows),members=new Set(group.nodes)
+  const outgoing=wires.filter(w=>members.has(w.source)&&!members.has(w.target))
+  const incoming=group.ports.filter(p=>p.source&&!members.has(p.source))
+  const base=applyWires('building',document,rows,wires.filter(w=>!members.has(w.source)&&!members.has(w.target)),group.nodes)
+  const placeholder={...newNode(true,'COUNT',group.id,group.position.x,group.position.y,true)}
+  const inserted=insertGraphReference({document:replaceNodes({...base,graph:{...base.graph,schema:14}},[...base.graph.nodes,placeholder]),library,materials,entry,targetId:group.id})
+  const nextRows=inspect('building',inserted.document),ports=nextRows.find(r=>r.node.id===inserted.nodeId).ports
+  const nextWires=connections(nextRows)
+  for(const wire of outgoing) {
+   const port=nextRows.find(r=>r.node.id===wire.target)?.ports.find(p=>p.id===wire.port)
+   if(port?.types?.includes(type))nextWires.push({...wire,source:inserted.nodeId})
+  }
+  for(const old of incoming) {const port=ports.find(p=>p.name===old.name);if(port)nextWires.push({source:old.source,target:inserted.nodeId,port:port.id})}
+  inserted.document=applyWires('building',inserted.document,nextRows,nextWires)
+  return inserted
+ }
 
  const id=before?.id || fresh('reference'),point=before?{x:before.x,y:before.y}:{x:position(Math.max(...document.graph.nodes.map(n=>n.x||0))+280),y:100}
  const parameters=entry.document.graph.nodes.filter(n=>n.kind==='GROUP_INPUT')
@@ -206,6 +285,7 @@ function insertGraphReference({document,library,materials,entry,targetId}) {
  const resolvedNode=before?.resultType?{...before,producerKind:'GRAPH_REFERENCE',resultMode:'CONSTRUCT',referenceKey:key,valueType:type,arguments:argumentsMap,libraryReference:reference(entry),inlinePart:null,roofSettings:null,roofInputMode:null}:node
  const definition={document:structuredClone(entry.document),forms:structuredClone(entry.library?.forms || library.forms || {}),modules:structuredClone(entry.library?.modules || library.modules || {})}
  const existing=document.graph.graphDefinitions?.[key]
+ if(existing && !sameSource({document:existing.document,library:{forms:existing.forms || {},modules:existing.modules || {}}},{document:definition.document,library:{forms:definition.forms,modules:definition.modules}}))throw new Error('Unveränderliche Graphreferenz kollidiert: '+key)
  const graph={...document.graph,schema:14,graphDefinitions:{...document.graph.graphDefinitions,[key]:existing||definition},nodes:before?document.graph.nodes.map(n=>n.id===id?resolvedNode:n):[...document.graph.nodes,resolvedNode]}
  // Native type editing prunes incompatible outgoing wires on version changes.
  const candidate={...document,graph}

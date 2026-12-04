@@ -1,24 +1,34 @@
-import { editNativeGroup,importGraphInterface, legacyStarterCard, starterCard, newNode, normalizeDocument, remapBuildingReferences, cardForm } from './generated/engine.mjs'
+import {isStudio,isScript,isProgram,resultOf,markStudio,importScript} from './studio-graph.js'
+import { editNativeGroup,importGraphInterface, legacyStarterCard, starterCard, newNode, normalizeDocument, remapBuildingReferences, cardForm } from './studio-engine.mjs'
 import {saveNodeGroup} from './node-groups.js'
 import { buildingTemplate } from './reference-groups.js'
 import { applyWires, connections, formGroups, inspect, readGraph, replaceNodes, writeGraph } from './model.js'
 import { cardResult } from './card-types.js'
 
-const fresh=prefix=>`${prefix}_${crypto.randomUUID().replaceAll('-','').slice(0,14)}`
+const resultId=nodes=>{let id='card_result';while(nodes.some(n=>n.id===id))id+='_';return id}
 export const newCard=()=>starterCard()
 export const legacyCard=()=>legacyStarterCard()
 function attachResult(document, type, source='') {
   if(document.graph.nodes.some(n=>n.resultType)) return document
-  const result={...newNode(true,'BUILDING',fresh('result'),600,100,true),name:'Ergebnis',resultType:type,inputs:[source],levels:{},roof:''}
+  const result={...newNode(true,'BUILDING',resultId(document.graph.nodes),600,100,true),name:'Ergebnis',resultType:type,inputs:[source],levels:{},roof:''}
   const graph={...document.graph,schema:8,nodes:[...document.graph.nodes,result]}
   return replaceNodes({...document,graph},graph.nodes)
 }
 export function openCard(entry, fallbackLibrary={forms:{},modules:{}}) {
+  if(entry.module && entry.key && !entry.document) {
+    const library=structuredClone(entry.library || fallbackLibrary),document=newCard(),root=cardResult(document)
+    library.modules={...library.modules,[entry.key]:structuredClone(entry.module)}
+    const source={...newNode(true,'SEGMENT','module_source',40,100,true),module:entry.key}
+    return {document:replaceNodes({...document,name:entry.name},[...document.graph.nodes.map(n=>n.id===root.id?{...n,resultType:'WALL',resultMode:'VALUE',resultSource:source.id,inputs:[source.id]}:n),source]),library,materials:structuredClone(entry.materials || {})}
+  }
+  const candidate=entry.document||entry
+  if(candidate?.format==='graphstudio.declarative-lua')return {document:importScript(candidate),library:structuredClone(entry.library||fallbackLibrary),materials:structuredClone(entry.materials||{})}
+  if(isStudio(candidate))return {document:readGraph(candidate,'building'),library:structuredClone(entry.library||fallbackLibrary),materials:structuredClone(entry.materials||{})}
   const library=structuredClone(entry.library || fallbackLibrary),materials=structuredClone(entry.materials || {})
   if(entry.collection==='nodeGroups'&&Array.isArray(entry.nodes)) {
     const template=entry.mode==='form'?buildingTemplate(entry):structuredClone(entry)
     let document=newCard();document={...document,name:entry.name,palette:{...document.palette,...template.palette},cardInterface:template.graphInterface,
-      graph:{...document.graph,graphDefinitions:template.graphDefinitions || null,nodes:[document.graph.nodes.find(n=>n.id==='empty_wall'),...template.nodes,{...document.graph.nodes.find(n=>n.resultType),id:fresh('result'),inputs:['']}],nodeGroups:template.nodeGroups || []}}
+      graph:{...document.graph,graphDefinitions:template.graphDefinitions || null,nodes:[document.graph.nodes.find(n=>n.id==='empty_wall'),...template.nodes,{...document.graph.nodes.find(n=>n.resultType),id:resultId(template.nodes),inputs:['']}],nodeGroups:template.nodeGroups || []}}
     const ids=new Set(template.nodes.map(n=>n.id))
     // A definition keeps its own IDs and local values; only external references are detached.
     document.graph.nodeGroups=document.graph.nodeGroups.map(group=>({...group,inputConnections:Object.fromEntries(Object.entries(group.inputConnections || {}).filter(([,source])=>ids.has(source)))}))
@@ -49,12 +59,14 @@ export function openCard(entry, fallbackLibrary={forms:{},modules:{}}) {
   const result=openCard({...template,mode:'building',collection:'nodeGroups'},library)
   const terminal=cardResult(result.document)
   const source=output.inputs[0] || ''
-  result.document=replaceNodes(result.document,result.document.graph.nodes.map(n=>n.id===terminal.id?{...n,resultMode:'VALUE',resultSource:source,resultType:rows.find(row=>row.node.id===source)?.outputType==='shape'?'COPYCAT':rows.find(row=>row.node.id===source)?.outputType || 'COPYCAT',inputs:[source]}:n))
+  result.document=replaceNodes(result.document,result.document.graph.nodes.map(n=>n.id===terminal.id?{...n,id:output.id==='empty_wall'?n.id:output.id,resultMode:'VALUE',resultSource:source,resultType:rows.find(row=>row.node.id===source)?.outputType==='shape'?'COPYCAT':rows.find(row=>row.node.id===source)?.outputType || 'COPYCAT',inputs:[source]}:n))
   result.document.name=form.name
   return result
 }
 export function graphCardEntry(entry,library) {
-  return {...entry,mode:'building',...openCard(entry,library)}
+  const opened=openCard(entry,library)
+  const {nodes,wires,groups,graphInterface,...metadata}=entry
+  return {...metadata,mode:'building',...opened}
 }
 
 export function copycatCardEntry(entry,fallbackLibrary) {
@@ -65,6 +77,21 @@ export function copycatCardEntry(entry,fallbackLibrary) {
 
 // New saved selections use the same document and public interface as graph cards.
 export function selectionCard(mode,document,ids,name,materials,library) {
+ if(ids.some(id=>isScript(document.graph.nodes.find(n=>n.id===id)))) {
+  const included=new Set(ids),rows=inspect(mode,document),wires=connections(rows)
+  // Capture the dependency closure so a saved script selection remains usable
+  // after its original card is edited or removed.
+  const include=id=>{if(included.has(id))return;included.add(id);for(const w of wires.filter(w=>w.target===id))include(w.source)}
+  for(const id of ids)for(const w of wires.filter(w=>w.target===id))include(w.source)
+  const outputs=ids.filter(id=>rows.find(r=>r.node.id===id)?.outputType==='SCRIPT'&&!wires.some(w=>w.source===id&&included.has(w.target)))
+  const output=outputs[0]
+  if(outputs.length!==1)throw new Error('Eine Skriptauswahl benötigt einen eindeutigen Skriptausgang')
+  const base=newCard(),root=resultOf(base)
+  const nodes=document.graph.nodes.filter(n=>included.has(n.id)&&!n.resultType)
+  const result={...root,resultType:'PROGRAM',resultMode:'VALUE',resultSource:output,studioGeometryResult:root}
+  const saved=markStudio({...base,name,palette:document.palette,studio:{schema:1,referenceSources:structuredClone(document.studio?.referenceSources || {})},graph:{...base.graph,graphDefinitions:document.graph.graphDefinitions,nodeGroups:(document.graph.nodeGroups || []).filter(g=>g.nodes.every(id=>included.has(id))),nodes:[base.graph.nodes.find(n=>n.id==='empty_wall'),...nodes.filter(n=>n.id!=='empty_wall'),result]}})
+  return {mode:'building',name,document:saved,materials:structuredClone(materials),library:structuredClone(library)}
+ }
  let template=saveNodeGroup(mode,document,ids,name,materials,library)
  if(!template.graphInterface) {
   const grouped={...document,graph:editNativeGroup(mode==='building',document,'create','',name,ids)}
@@ -74,5 +101,6 @@ export function selectionCard(mode,document,ids,name,materials,library) {
   template.graphInterface={...template.graphInterface,inputs:template.graphInterface.inputs.map((input,i)=>({...input,name:`Eingang ${i+1}`}))}
  }
  const opened=openCard({...template,collection:'nodeGroups'},library)
+ if(document.studio?.referenceSources)opened.document=markStudio({...opened.document,studio:{schema:1,referenceSources:structuredClone(document.studio.referenceSources)}})
  return {...opened,mode:'building',name:template.name,isGroup:opened.document.graph.nodes.some(n=>n.kind==='GROUP_INPUT')}
 }

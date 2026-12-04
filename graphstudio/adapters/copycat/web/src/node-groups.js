@@ -1,6 +1,6 @@
 import { parseMaterial } from './materials.js'
 import { validateReferences } from './documents.js'
-import { remapBuildingReferences } from './generated/engine.mjs'
+import { remapBuildingReferences } from './studio-engine.mjs'
 import { applyWires, connections, formGroups, inspect, model, protectedNode, replaceNodes } from './model.js'
 
 export function saveNodeGroup(mode, document, ids, name, materials = {}, library = null) {

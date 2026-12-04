@@ -1,4 +1,4 @@
-import { insertSavedCopycat, newNode } from './generated/engine.mjs'
+import { insertSavedCopycat, newNode } from './studio-engine.mjs'
 import { formGroups, inspect, readGraph, replaceNodes, writeGraph } from './model.js'
 import { parseMaterial } from './materials.js'
 

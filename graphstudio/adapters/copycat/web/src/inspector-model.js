@@ -1,4 +1,4 @@
-import { editorContract, wireModels } from './generated/engine.mjs'
+import { editorContract, wireModels } from './studio-engine.mjs'
 
 export const contract = editorContract()
 export const wire = wireModels()

@@ -64,6 +64,22 @@ test('version list groups identities and deletion is atomic with exact version l
  assert.equal(deleteVersions({...workspace,graphs:[a,b]},'graphs',['a1','a2']).graphs.length,0)
 })
 
+test('a working draft shares the library row with its fixed versions',()=>{
+ const versions=[
+   {id:'a1',documentId:'a',version:1,name:'Karte',collection:'graphs'},
+   {id:'a2',documentId:'a',version:2,name:'Karte',collection:'graphs'},
+ ]
+ const draft={id:'draft:a',fileIdentity:'a',documentId:'a',name:'Karte',collection:'drafts'}
+ const other={...draft,id:'draft:other',fileIdentity:null}
+ const [group,standalone]=groupVersions([other,draft,...versions])
+ assert.equal(group.draft,draft)
+ assert.equal(group.defaultEntry,draft)
+ assert.deepEqual(group.versions,[versions[1],versions[0]])
+ assert.equal(standalone.draft,other)
+ assert.equal(standalone.versions.length,0)
+ assert.equal(groupVersions(versions)[0].defaultEntry,versions[1])
+})
+
 
 test('React Flow selection changes preserve multi-selection without being replaced by measurements',async()=>{
  const {selectNodes,clickNodes}=await import('../src/selection.js')

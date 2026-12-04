@@ -1,4 +1,7 @@
+import {isLuaSyntax} from './lua-syntax.js'
+import {isScript,scriptDefinition} from './studio-graph.js'
 export const nodeCategories = [
+  ['script','Skripte und CC:Tweaked','Aktionen, Bedingungen und Schleifen als Skriptwerte zusammensetzen.'],
   ['sources', 'Quellen und Referenzen', 'Grundformen oder gespeicherte Inhalte als Ausgangspunkt verwenden.'],
   ['copycat', 'Copycats bearbeiten', 'Formen kombinieren, voneinander abziehen oder ausrichten.'],
   ['segments', 'Segmente bearbeiten', 'Bauteile aus Copycats aufbauen und kombinieren.'],
@@ -10,7 +13,7 @@ export const nodeCategories = [
 
 // Shared by the minimap and category markers in the node dialog.
 export const nodeCategoryColors = Object.freeze({
-  sources:'#4db6ac', copycat:'#66b5ff', segments:'#e8b85d', building:'#c59bff',
+  script:'#e8b85d', sources:'#4db6ac', copycat:'#66b5ff', segments:'#e8b85d', building:'#c59bff',
   layouts:'#f38fbd', values:'#8ecf70', landscape:'#c98d62',
 })
 export const nodeCategoryColor = kind => nodeCategoryColors[categoryOfNode(kind)]
@@ -30,7 +33,7 @@ const descriptions = {
   TRANSFORMATION:'Spiegelung, Rotation und Position zu einem Transformation-Wert bündeln. Reihenfolge direkt im Knoten wählbar; Standard: Spiegeln → Rotieren → Positionieren (SRP).',
   COPYCAT_TRANSFORM:'Einen Copycat mit dem angeschlossenen Transformation-Wert spiegeln, rotieren und positionieren. Ohne Wert bleibt er unverändert.',
   SEGMENT_TRANSFORM:'Ein Segment mit dem angeschlossenen Transformation-Wert spiegeln, rotieren und positionieren. Positionen in hB; 16 hB entsprechen einem Block.',
-  COPYCAT: 'Eine genaue Version aus der Bibliothek als Referenz einsetzen. Im nächsten Dialog kannst du auch eine Grundform wählen.',
+  COPYCAT: 'Eine Copycat-Grundform wählen. Gespeicherte Formen über eine Graphreferenz einsetzen.',
   INPUT: 'Eine Copycat-Grundform erzeugen. Form, Größe und Ausrichtung stellst du im Inspektor ein.',
   SAVED: 'Eine gespeicherte Copycat-Form mit ihren Materialgruppen als Quelle verwenden.',
   SEGMENT: 'Copycats zu einem Wandsegment zusammensetzen oder entlang seiner Achsen wiederholen.',
@@ -51,7 +54,7 @@ const descriptions = {
   BOOLEAN: 'Einen Wahrheitswert für Bedingungen bereitstellen.',
   INT_COMPARE: 'Zwei Ganzzahlen oder Anzahlen vergleichen; Teilbarkeit prüft A ÷ B ∈ ℤ.',
   BOOLEAN_LOGIC: 'Wahrheitswerte mit UND, ODER, XOR oder NICHT verknüpfen.',
-  CONDITIONAL: 'Bei Wahr Wert A, bei Falsch Wert B verwenden.',
+  CONDITIONAL: 'Den Wert aus dem passenden Zweig ausgeben. Beide Zweige brauchen kompatible Typen.',
   ROOF_TEMPLATE: 'Dachparameter und 13 Dachbauteile als wiederverwendbare Vorlage zusammenführen; eine optionale Fläche zeigt das fertige Dach.',
   SERVICE_SHAFT_SEGMENT: 'Ein Installationsschachtsegment mit dynamischer Höhe und Durchbrüchen erzeugen.',
   ELEVATOR_SHAFT_SEGMENT: 'Ein Aufzugssegment mit dynamischer Höhe und geschossbezogenen Türen erzeugen.',
@@ -83,6 +86,10 @@ const operations = {
 }
 const calculations = {ADD:'addieren',SUBTRACT:'voneinander abziehen',MULTIPLY:'multiplizieren',DIVIDE:'dividieren',MIN:'auf den kleineren Wert begrenzen',MAX:'auf den größeren Wert begrenzen'}
 export function describeCatalogNode(kind) {
+  if(kind==='LUA_SIDE')return 'Eine der sechs Seiten des Computers wählen und als Text an Redstone-Knoten anschließen.'
+  if(kind==='LUA_IF')return 'Zur Laufzeit den passenden Skriptzweig ausführen. Wenn falsch darf offen bleiben.'
+  if(isLuaSyntax({kind}))return 'Lua-Syntax für importierte Modul- und Funktionsgraphen.'
+  if(isScript({kind}))return `${scriptDefinition({kind}).label} · deklarativer Skriptwert für das Lua-Programm.`
   if (descriptions[kind]) return descriptions[kind]
   const calculation = kind.match(/^(INT|POSITION)_(ADD|SUBTRACT|MULTIPLY|DIVIDE|MIN|MAX)$/)
   if(calculation) return `${['ADD','MULTIPLY','MIN','MAX'].includes(calculation[2]) ? 'Zwei bis sechzehn' : 'Zwei'} ${calculation[1] === 'INT' ? 'ganze Zahlen' : 'Positionen komponentenweise'} ${calculations[calculation[2]]}. Das Ergebnis lässt sich mit weiteren Knoten verbinden.`
@@ -92,6 +99,7 @@ export function describeCatalogNode(kind) {
   return operations[kind === 'TRANSLATE' ? 'POSITION' : operation] || 'Einen Knoten hinzufügen und seine Eigenschaften im Inspektor einstellen.'
 }
 export function categoryOfNode(kind = '') {
+  if(isScript({kind}))return 'script'
   if(['COPYCAT','INPUT','SAVED','REFERENCE'].includes(kind)) return 'sources'
   if(['GARDEN','PATH'].includes(kind)) return 'landscape'
   if(/^(COUNT|INT|POSITION)(_|$)/.test(kind) || ['ROTATION','MIRRORING','TRANSFORMATION','VECTOR_SPLIT'].includes(kind)) return 'values'

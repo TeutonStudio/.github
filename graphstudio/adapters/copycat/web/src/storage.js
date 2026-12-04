@@ -1,4 +1,5 @@
 import { migrateEntry } from './documents.js'
+import {importScript,validateStudio,isStudio} from './studio-graph.js'
 const DB = 'copycat-architect-graphstudio'
 let connection
 export function database() {
@@ -53,7 +54,31 @@ export function validateWorkspace(value) {
   }
   if (value.documentNames !== undefined && (!value.documentNames || typeof value.documentNames !== 'object' || Array.isArray(value.documentNames)
     || Object.values(value.documentNames).some(name => typeof name !== 'string' || !name.trim() || name.length > 64 || /[\x00-\x1f]/.test(name)))) throw new Error('Ungültige gemeinsame Graphnamen in der Sicherung.')
+  if(value.scriptVersions!==undefined&&!Array.isArray(value.scriptVersions))throw new Error('Ungültige Skriptversionen')
+  for(const entry of value.scriptVersions||[]) {
+    if(!Number.isSafeInteger(entry.version)||entry.version<1)throw new Error('Ungültige Skriptversion')
+    importScript(entry.graph)
+  }
+  if(value.scriptDraft)importScript(value.scriptDraft)
+  for(const entry of [...value.graphs,...value.nodeGroups,...Object.values(value.drafts)])if(isStudio(entry.document))validateStudio(entry.document)
   return value
 }
 
-export const migrateWorkspace = value => ({...value,graphs:value.graphs.map(migrateEntry),nodeGroups:value.nodeGroups.map(migrateEntry)})
+export function migrateWorkspace(value) {
+ const next={...value,drafts:{...value.drafts},graphs:value.graphs.map(migrateEntry),nodeGroups:value.nodeGroups.map(migrateEntry)}
+ for(const entry of value.scriptVersions||[]) {
+  const document=importScript(entry.graph),key=document.id+'@'+entry.version
+  const id='script:'+key,old=next.graphs.find(e=>e.legacyScriptKey===key||e.id===id)
+  if(old){if(JSON.stringify(old.document)!==JSON.stringify(document))throw new Error('Unveränderliche Skriptversion kollidiert: '+key);continue}
+  next.graphs.push({id,documentId:document.id,version:entry.version,name:document.name,mode:'building',document,materials:{},references:[],legacyScriptKey:key})
+ }
+ if(value.scriptDraft) {
+  const document=importScript(value.scriptDraft),entry={mode:'building',document,materials:{},references:[],fileIdentity:document.id}
+  // Keep the geometry draft active if one exists, but retain the script draft as
+  // an individually addressable unsaved card, not an immutable fake version.
+  next.drafts['building:'+document.id]=entry
+  if(!next.drafts.graph&&!next.drafts.building&&!next.drafts.form)next.drafts.graph=entry
+ }
+ delete next.scriptVersions;delete next.scriptDraft
+ return next
+}

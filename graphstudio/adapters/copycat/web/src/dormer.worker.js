@@ -1,4 +1,4 @@
-import {roofDormerModel,checkRoofDormerPlacement,releaseRoofDormerModel} from './generated/engine.mjs'
+import {roofDormerModel,checkRoofDormerPlacement,releaseRoofDormerModel} from './studio-engine.mjs'
 import {pointInPolygon} from './dormer-placement.js'
 let model=null,modelRevision=null
 self.onmessage=({data})=>{

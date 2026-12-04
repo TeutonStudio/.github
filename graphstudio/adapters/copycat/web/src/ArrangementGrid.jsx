@@ -1,7 +1,7 @@
 import { IconSelect } from './IconSelect.jsx'
 import {axisLabel} from './axis-labels.js'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { arrangementGraph, previewGraph } from './generated/engine.mjs'
+import { arrangementGraph, previewGraph } from './studio-engine.mjs'
 import { arrangementPath, fitArrangement, moveArrangement } from './arrangement.js'
 import { editNode, model as editorModel } from './model.js'
 

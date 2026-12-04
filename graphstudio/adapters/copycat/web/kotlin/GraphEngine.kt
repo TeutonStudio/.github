@@ -613,6 +613,25 @@ fun configureGraphProgram(document:dynamic,id:String,field:String,value:String):
 @JsExport
 fun graphParameters(document:dynamic):Array<Json> = GraphPrograms.parameters(buildingGraph(document.graph)).map { json("id" to it.id,"name" to it.name,"type" to it.type,"defaultSource" to it.defaultSource) }.toTypedArray()
 
+/** Typed static values for the shared browser card. No parsing of UI preview text
+ * and no second implementation of native integer arithmetic in JavaScript. */
+@JsExport
+fun sharedGraphValue(document:dynamic,library:dynamic,id:String):Json {
+    val b=building(document)
+    val forms=map(library.forms) { obj,key->form(obj[key]) }
+    val modules=map(library.modules) { obj,key->module(obj[key]) }
+    val graph=GraphPrograms.expand(requireNotNull(b.graph),b.palette,forms,modules).graph
+    val node=graph.nodes.first { it.id==id }
+    val type=buildingValueType(graph,node)
+    val value:Any=when(type) {
+        "INT","COUNT"->numericBuilding(graph).integer(id)
+        "BOOLEAN"->buildingBooleanValue(graph,id)
+        "POSITION"->numericBuilding(graph).vector(id).let { json("x" to it.x,"y" to it.y,"z" to it.z) }
+        else->error("Only static integer, count, boolean and hB position values can feed Lua")
+    }
+    return json("type" to type,"value" to value)
+}
+
 @JsExport
 fun legacyStarterCard():Json=encodeBuilding(Building(schema=2,name="Neuer Graph",graph=GraphCards.legacyStarter()))
 

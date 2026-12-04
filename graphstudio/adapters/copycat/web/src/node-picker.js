@@ -1,10 +1,11 @@
-import {describeNode,newNode,authoringBuildingNode,graphModels} from './generated/engine.mjs'
+import {describeNode,newNode,authoringBuildingNode,graphModels} from './studio-engine.mjs'
 import {categoryOfNode,describeCatalogNode,nodeCategories} from './node-catalog.js'
 import {semanticType,portStyle} from './port-styles.js'
 import {operatorFamily} from './operator-families.js'
 import {axisLabel} from './axis-labels.js'
 import {model} from './model.js'
 import {inputListEnabled} from './input-list.js'
+import {conditionMode,conditionModes,conditionName} from './condition-node.js'
 
 export function nodePreview(mode,kind,patch={}) {
   const building=mode==='building'
@@ -20,22 +21,38 @@ export function nodePreview(mode,kind,patch={}) {
 
 export function pickerEntries(kinds,mode,labels,properties,operations={},drafts={}) {
   const seen=new Set()
+  const describe=(kind,label,family,search)=>{
+    const preview=nodePreview(mode,kind,drafts[kind])
+    return {kind,family,search,label,category:categoryOfNode(kind),description:describeCatalogNode(kind),preview,
+      output:semanticType(preview.outputType),inputs:preview.ports.length,variable:inputListEnabled(properties[kind]),available:properties[kind]?.available!==false}
+  }
   return kinds.filter(kind=>!model.operators?.[kind]).flatMap(candidate=>{
+    if(conditionMode(candidate)) {
+      if(seen.has('condition'))return []
+      seen.add('condition')
+      const modes=conditionModes.filter(([kind])=>kinds.includes(kind))
+      const variants=modes.map(([kind])=>describe(kind,conditionName,'condition','Bedingung Bedingte Abbildung Wert Geometrie Skript'))
+      const selected=variants.find(entry=>entry.kind===operations.condition) || variants[0]
+      return [{...selected,variants,modeOptions:modes}]
+    }
     const family=operatorFamily(mode,candidate)
     if(family && seen.has(family.id)) return []
     if(family) seen.add(family.id)
     const kind=family ? operations[family.id] || family.operations[0][0] : candidate
-    const preview=nodePreview(mode,kind,drafts[kind])
-    return [{kind,family:family?.id,search:family?.operations.map(([kind,label])=>`${kind} ${label}`).join(" "),label:family?.label || labels[kind] || kind,category:categoryOfNode(kind),description:describeCatalogNode(kind),preview,
-      output:semanticType(preview.outputType),inputs:preview.ports.length,variable:inputListEnabled(properties[kind]),available:properties[kind]?.available!==false}]
+    return [describe(kind,family?.label || labels[kind] || kind,family?.id,family?.operations.map(([kind,label])=>`${kind} ${label}`).join(' '))]
   })
 }
 
 export function selectPickerEntries(entries,{query='',category='all',output='all',capability='all',sort='name',direction='asc'}={}) {
   const needle=query.trim().toLocaleLowerCase('de')
   const key=entry=>({name:entry.label,category:nodeCategories.find(([id])=>id===entry.category)?.[1] || entry.category,output:portStyle(entry.output).name,inputs:entry.inputs}[sort] ?? entry.label)
-  return entries.filter(entry=>(category==='all' || entry.category===category) && (output==='all' || entry.output===output)
-    && (capability==='all' || entry.available && entry.variable===(capability==='yes'))
+  const matchesType=entry=>(category==='all' || entry.category===category) && (output==='all' || entry.output===output)
+  return entries.flatMap(entry=>{
+    if(matchesType(entry))return [entry]
+    const variant=entry.variants?.find(matchesType)
+    return variant ? [{...entry,...variant}] : []
+  }).filter(entry=>
+    (capability==='all' || entry.available && entry.variable===(capability==='yes'))
     && `${entry.label} ${entry.kind} ${entry.description} ${entry.search || ""}`.toLocaleLowerCase('de').includes(needle))
     .sort((a,b)=>{
       const left=key(a),right=key(b)

@@ -10,15 +10,25 @@ import {useWorkspace} from './Workspace.jsx'
 import {readGraph} from './model.js'
 import {validateNodeGroup} from './node-groups.js'
 import {appendVersion,identityOf,validateReferences} from './documents.js'
-import {groupVersions,deletionState,deleteVersions} from './version-groups.js'
+import {groupVersions,deletionState,deleteVersions,draftEntries} from './version-groups.js'
 import {cardResult,cardTypeLabel} from './card-types.js'
 
 export function FileDialog({mode,onChoose,onReference,currentIdentity,readOnly,actions,onClose,referenceOnly=false,referenceTargetId=null,library=baseLibrary}) {
  const {data,update,catalog}=useWorkspace()
  const [query,setQuery]=useState(''),[kind,setKind]=useState('all'),[selected,setSelected]=useState(null),[deleting,setDeleting]=useState(false),[error,setError]=useState(''),[editing,setEditing]=useState(false)
- const entries=useMemo(()=>[...data.graphs.map(entry=>({...entry,collection:'graphs',type:entry.document?.graph ? (entry.document.graph.nodes.some(n=>n.kind==='GROUP_INPUT')?'Gruppe · ':'')+cardTypeLabel(cardResult(entry.document)?.resultType || (entry.mode==='form'?'COPYCAT':'BUILDING')):'Graph'})),...data.nodeGroups.map(entry=>({...entry,collection:'nodeGroups',type:entry.document?.graph?(entry.document.graph.nodes.some(n=>n.kind==='GROUP_INPUT')?'Gruppe · ':'')+cardTypeLabel(cardResult(entry.document)?.resultType || 'COPYCAT'):'Knotengruppe'})),...(referenceOnly?libraryReferenceEntries(library):[])],[data,referenceOnly,library])
- const groups=useMemo(()=>groupVersions(entries),[entries]),chosen=entries.find(entry=>entry.id===selected),chosenGroup=groups.find(group=>group.versions.some(v=>v.id===selected))
- const filtered=groups.filter(group=>(kind==='all' || group.collection===kind) && group.name.toLocaleLowerCase('de').includes(query.toLocaleLowerCase('de'))).sort((a,b)=>a.name.localeCompare(b.name,'de'))
+ const entries=useMemo(()=>[...(!referenceOnly?draftEntries(data):[]),...data.graphs.map(entry=>({...entry,collection:'graphs',type:entry.document?.graph ? (entry.document.graph.nodes.some(n=>n.kind==='GROUP_INPUT')?'Gruppe · ':'')+cardTypeLabel(cardResult(entry.document)?.resultType || (entry.mode==='form'?'COPYCAT':'BUILDING')):'Graph'})),...data.nodeGroups.map(entry=>({...entry,collection:'nodeGroups',type:entry.document?.graph?(entry.document.graph.nodes.some(n=>n.kind==='GROUP_INPUT')?'Gruppe · ':'')+cardTypeLabel(cardResult(entry.document)?.resultType || 'COPYCAT'):'Knotengruppe'})),...(referenceOnly?libraryReferenceEntries(library):[])],[data,referenceOnly,library])
+ const groups=useMemo(()=>groupVersions(entries),[entries])
+ const chosenGroup=groups.find(group=>group.draft?.id===selected || group.versions.some(version=>version.id===selected))
+ const chosen=entries.find(entry=>entry.id===selected)
+ const filtered=groups.filter(group=>{
+  const matchesType=kind==='all' || (kind==='drafts' ? group.draft : group.collection===kind)
+  return matchesType && group.name.toLocaleLowerCase('de').includes(query.toLocaleLowerCase('de'))
+ }).sort((a,b)=>a.name.localeCompare(b.name,'de'))
+ const openGroup=group=>{
+  const entry=group.id===chosenGroup?.id ? chosen : group.defaultEntry
+  if(!referenceOnly || !referenceDisabled(entry,currentIdentity,readOnly,mode))
+    (referenceOnly ? onReference : onChoose)(entry)
+ }
  const [plan,setPlan]=useState(null)
  useEffect(()=>{setPlan(null);setError('');if(!chosen)return;const timer=setTimeout(()=>{try{setPlan(previewReferenceEntry(chosen,library))}catch(e){setError(`Vorschau: ${e.message}`)}},0);return ()=>clearTimeout(timer)},[chosen?.id,library])
  const legacyGroup=chosen?.collection==='nodeGroups'&&Array.isArray(chosen.nodes)
@@ -27,9 +37,31 @@ export function FileDialog({mode,onChoose,onReference,currentIdentity,readOnly,a
  const disabledReference=referenceDisabled(chosen,currentIdentity,readOnly,mode),replacing=referenceTargetId!==null
  return <Modal title={referenceOnly?'Referenz auswählen':'Bibliothek'} className="file-dialog" onClose={onClose}>
   <div className="file-dialog-actions">{actions}</div>
-  <div className="file-filters"><label>Suchen<input autoFocus data-autofocus type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label><label>Typ<IconSelect domain="fileType" value={kind} onChange={e=>setKind(e.target.value)}><option value="all">Alle</option><option value="graphs">Graphkarten</option><option value="nodeGroups">Knotengruppen</option>{referenceOnly && <><option value="libraryForms">Bibliotheksformen</option><option value="libraryModules">Bibliothekssegmente</option><option value="libraryGraphs">Graphdefinitionen</option></>}</IconSelect></label></div>
-  <div className="file-grid"><div className="file-list">{filtered.map(group=><button key={group.id} aria-pressed={chosenGroup?.id===group.id} onClick={()=>setSelected(group.latest.id)} onDoubleClick={()=>{const entry=group.latest;if(!referenceOnly || !referenceDisabled(entry,currentIdentity,readOnly,mode))(referenceOnly?onReference:onChoose)(entry)}}><strong>{group.name}</strong><small>{group.type} · {group.collection.startsWith('library')?'Bibliothek':'Browser'} · {group.versions.length} {group.versions.length===1?'Version':'Versionen'}</small><small>{group.documentId}</small></button>)}{!filtered.length && <p>Keine passenden Einträge.</p>}</div>
-   <div className="file-preview">{chosenGroup && <label className="file-version">Version<IconSelect domain="version" aria-label="Bibliotheksversion" value={selected} onChange={e=>setSelected(e.target.value)}>{chosenGroup.versions.map(entry=><option key={entry.id} value={entry.id} iconMeta={{version:entry.version || 1}}>v{entry.version || 1}{entry.savedAt?` · ${new Date(entry.savedAt).toLocaleString('de-DE')}`:''}</option>)}</IconSelect></label>}{plan?.value && <p className="reference-value" role="status">{plan.value}</p>}<Viewer plan={plan} catalog={catalog} blockFrame={chosen?.mode==='form' || chosen?.document && cardResult(chosen.document)?.resultType==='COPYCAT'}/>{!plan && <p>Vorschau wird geladen oder ist für diesen Eintrag nicht verfügbar.</p>}</div>
+  <div className="file-filters"><label>Suchen<input autoFocus data-autofocus type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label><label>Typ<IconSelect domain="fileType" value={kind} onChange={e=>setKind(e.target.value)}><option value="all">Alle</option><option value="graphs">Graphkarten</option>{!referenceOnly&&<option value="drafts">Mit Arbeitsstand</option>}<option value="nodeGroups">Knotengruppen</option>{referenceOnly && <><option value="libraryForms">Bibliotheksformen</option><option value="libraryModules">Bibliothekssegmente</option><option value="libraryGraphs">Graphdefinitionen</option></>}</IconSelect></label></div>
+  <div className="file-grid">
+   <div className="file-list">
+    {filtered.map(group=><button key={group.id} aria-pressed={chosenGroup?.id===group.id}
+      onClick={()=>{if(group.id!==chosenGroup?.id)setSelected(group.defaultEntry.id)}}
+      onDoubleClick={()=>openGroup(group)}>
+      <strong>{group.name}</strong>
+      <small>{[
+        group.versions.length ? group.type : null,
+        group.draft ? 'Unversioniert' : null,
+        group.versions.length ? `${group.versions.length} ${group.versions.length===1 ? 'Version' : 'Versionen'}` : null
+      ].filter(Boolean).join(' · ')}</small>
+      <small>{group.documentId}</small>
+    </button>)}
+    {!filtered.length && <p>Keine passenden Einträge.</p>}
+   </div>
+   <div className="file-preview">
+    {chosenGroup && <label className="file-version">Stand<IconSelect domain="version" aria-label="Bibliotheksversion" value={selected} onChange={e=>setSelected(e.target.value)}>
+      {chosenGroup.draft && <option value={chosenGroup.draft.id}>Unversioniert</option>}
+      {chosenGroup.versions.map(entry=><option key={entry.id} value={entry.id} iconMeta={{version:entry.version || 1}}>v{entry.version || 1}{entry.savedAt? ` · ${new Date(entry.savedAt).toLocaleString('de-DE')}` : ''}</option>)}
+    </IconSelect></label>}
+    {plan?.value && <p className="reference-value" role="status">{plan.value}</p>}
+    <Viewer plan={plan} catalog={catalog} blockFrame={chosen?.mode==='form' || chosen?.document && cardResult(chosen.document)?.resultType==='COPYCAT'}/>
+    {!plan && <p>Vorschau wird geladen oder ist für diesen Eintrag nicht verfügbar.</p>}
+   </div>
   </div>
   <p className={error?'file-status error':'file-status hint'} role="status">{error || disabledReference || (replacing?'Version wählen und für diesen Knoten übernehmen.':'Version wählen, als eigene Karte öffnen oder als Referenzknoten einfügen.')}</p>
   {editing && chosen && <JsonDialog mode={chosen.mode} document={payload} library={chosen.library || baseLibrary} parse={legacyGroup?validateNodeGroup:undefined} saveLabel="Neue Version speichern" onApply={saveDraft} onClose={()=>setEditing(false)}/>}
@@ -47,5 +79,5 @@ export function JsonDialog({mode,document,library,onApply,onClose,parse,saveLabe
  const [text,setText]=useState(()=>JSON.stringify(document,null,2)),[applyError,setError]=useState('')
  let error=applyError,candidate
  try{candidate=parse?parse(JSON.parse(text)):validateReferences(readGraph(JSON.parse(text),mode),library)}catch(e){candidate=null;if(!error)error=e.message}
- return <Modal title="JSON-Arbeitskopie" onClose={onClose}><p>Übernahme prüft Syntax, Schema, Typen und Referenzen. Abbrechen verwirft die Arbeitskopie.</p><JsonEditor value={text} onChange={value=>{setText(value);setError('')}}/><p className={candidate?'hint':'error'} role="status">{candidate?'Arbeitskopie ist gültig.':error}</p><footer><button onClick={onClose}>Abbrechen</button><button className="primary" disabled={!candidate} onClick={()=>{try{onApply(candidate);onClose()}catch(e){setError(e.message)}}}>{saveLabel}</button></footer></Modal>
+ return <Modal title="JSON-Arbeitskopie" onClose={onClose}><p>Übernahme prüft Syntax, Schema, Typen und Referenzen. Abbrechen verwirft die Arbeitskopie.</p><JsonEditor value={text} onChange={value=>{setText(value);setError('')}}/><p className={error?'error':'hint'} role="status">{error || 'Arbeitskopie ist gültig.'}</p><footer><button onClick={onClose}>Abbrechen</button><button className="primary" disabled={!candidate} onClick={()=>{try{onApply(candidate);onClose()}catch(e){setError(e.message)}}}>{saveLabel}</button></footer></Modal>
 }

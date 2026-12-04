@@ -122,7 +122,7 @@ function LibraryPanel({ tab, setTab, onClose }) {
     const file = event.target.files?.[0]; event.target.value = ''; if (!file) return
     try {
       if (file.size > 30_000_000) throw new Error('Die Sicherung ist größer als 30 MB.')
-      const restored = validateWorkspace(JSON.parse(await file.text()))
+      const restored = migrateWorkspace(validateWorkspace(JSON.parse(await file.text())))
       for (const entry of [...restored.graphs, ...restored.nodeGroups.filter(entry=>entry.document), ...Object.values(restored.drafts)]) readGraph(entry.document, entry.mode)
       // Merge named entries; current unsaved drafts stay intact.
       const recovered = [...new Map(Object.values(restored.drafts).map(entry => [JSON.stringify(entry),entry])).values()].map(entry => ({ ...entry, id: crypto.randomUUID(), name: `Wiederhergestellt · ${entry.document.name || entry.mode}` }))

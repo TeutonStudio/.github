@@ -13,8 +13,9 @@ if (!existsSync(join(directory, 'index.html'))) throw new Error(`Build ${interna
 const server = createServer((request, response) => {
   try {
     const path = decodeURIComponent(new URL(request.url, 'http://localhost').pathname)
-    let file = resolve(directory, `.${path}`)
-    if (file !== directory && !file.startsWith(directory + sep)) { response.writeHead(403).end(); return }
+    const localProject = path === '/lua-projects/cc-mek-scada.json'
+    let file = localProject ? join(root,'.cache/lua-projects/cc-mek-scada.json') : resolve(directory, `.${path}`)
+    if (!localProject && file !== directory && !file.startsWith(directory + sep)) { response.writeHead(403).end(); return }
     if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html')
     if (!existsSync(file) || !statSync(file).isFile()) { response.writeHead(404).end(); return }
     response.writeHead(200, { 'Content-Type': mime[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' })

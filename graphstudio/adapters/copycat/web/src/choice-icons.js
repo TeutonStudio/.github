@@ -1,5 +1,7 @@
 // Presentation metadata only. Never add these descriptors to a graph document.
 export const iconPaths = {
+ program:['m8 5-6 7 6 7m8-14 6 7-6 7M14 2l-4 20'],
+ script:['M4 3h16v18H4ZM8 7h8M8 12h8M8 17h5'],
  count:['M5 5v14M10 5v14M15 5v14M3 16 18 7M21 5v14'],
  roofTemplate:['M2 2h20v20H2Z','m5 16 7-10 7 10M12 6v12'],
   cube:['M12 2 22 7v10l-10 5L2 17V7Z','m2 7 10 5 10-5M12 12v10'],
@@ -119,6 +121,7 @@ export const operationIcons = {
   NOT:'not', IMPLIES:'implies', EQUIVALENT:'equivalent',
 }
 export const typeIcons = {
+ PROGRAM:'program',SCRIPT:'script',NUMBER:'number',STRING:'name',
  VALUE:'select',all:'collection',
   COPYCAT:'cube', COUNT:'count', ROOF_TEMPLATE:'roofTemplate', INT:'number', BOOLEAN:'boolean', POSITION:'position', ROTATION:'rotate', MIRRORING:'mirror', TRANSFORMATION:'transform',
   WALL:'segment', AREA:'area', ROOM:'room', STOREY:'storey', BUILDING:'building', FLOOR:'floor', CEILING:'ceiling',
@@ -148,14 +151,16 @@ export const fixedChoices = {
   role:{wall:'segment',frame:'frame',glass:'glass',roof:'roof',gable:'gable',trim:'trim'},
   preview:{all:'building',walls:'segment',floor:'floor',ceiling:'ceiling',roof:'roof'},
   capability:{all:'collection',yes:'check',no:'cross',unknown:'property'},
-  category:{all:'collection',sources:'cube',copycat:'cube',segments:'segment',building:'building',layouts:'area',values:'number',landscape:'garden'},
+  category:{all:'collection',script:'script',sources:'cube',copycat:'cube',segments:'segment',building:'building',layouts:'area',values:'number',landscape:'garden'},
   sort:{category:'category',name:'name',output:'output',inputs:'inputs',family:'family'},
   grouping:{property:'property',none:'none',output:'output',inputs:'inputs',family:'family',category:'category'},
   direction:{asc:'ascending',desc:'descending',false:'ascending',true:'descending'}, filterDirection:{input:'input',output:'output'},
-  fileType:{all:'collection',graphs:'graph',nodeGroups:'group',libraryForms:'cube',libraryModules:'segment',libraryGraphs:'graph'},
+  fileType:{all:'collection',graphs:'graph',nodeGroups:'group',drafts:'draft',libraryForms:'cube',libraryModules:'segment',libraryGraphs:'graph'},
   roofVariant:{slope:'slope',eave:'eave',edge:'roofEdge',ridge:'ridge',hip:'hip',valley:'valley',corner:'roofCorner',cap:'roofCap'},
   boolean:{true:'check',false:'cross'},
-  examples:{0:'cutout',1:'rotatedDifference',2:'material',3:'building',4:'column',5:'roofPeak',6:'eave',7:'lBuilding',8:'basement'},
+  redstoneSide:{left:'west',right:'east',front:'boundary',back:'cube',top:'north',bottom:'south'},
+  conditionCount:{one:'boolean',two:'family'},
+  examples:{0:'cutout',1:'rotatedDifference',2:'material',3:'building',4:'column',5:'roofPeak',6:'eave',7:'lBuilding',8:'basement',9:'program'},
 }
 const typeColors={COPYCAT:'#38bdf8',INT:'#a78bfa',BOOLEAN:'#f9a8d4',POSITION:'#fb923c',ROTATION:'#f472b6',MIRRORING:'#2dd4bf',TRANSFORMATION:'#f2c66d',WALL:'#f59e0b',AREA:'#84cc16',ROOM:'#22c55e',STOREY:'#e2e8f0',ROOF:'#c084fc'}
 const descriptor=(kind,extra={})=>({kind,...extra})

@@ -1,4 +1,4 @@
-import {roofEdgeModel} from './generated/engine.mjs'
+import {roofEdgeModel} from './studio-engine.mjs'
 self.onmessage=({data})=>{
   const {request,document,library,id}=data
   try{self.postMessage({request,model:roofEdgeModel(document,library,id)})}

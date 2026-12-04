@@ -1,12 +1,40 @@
-import {identityOf,dependencies} from './documents.js'
+import {identityOf,dependencies,documentName} from './documents.js'
+export function draftEntries(workspace) {
+ const seen=new Set(),entries=[]
+ const ordered = Object.entries(workspace.drafts).sort(([a, first], [b, second]) =>
+   Number(b === `${second.mode}:${second.fileIdentity || '_new'}`) -
+   Number(a === `${first.mode}:${first.fileIdentity || '_new'}`))
+ for(const [key,entry]of ordered) {
+  const fingerprint=entry.fileIdentity || JSON.stringify([entry.document,entry.library,entry.materials])
+  if(seen.has(fingerprint))continue
+  seen.add(fingerprint)
+  entries.push({...entry,id:'draft:'+key,documentId:entry.fileIdentity||entry.document.id||key,name:documentName(workspace,entry.fileIdentity,entry.document.name||'Entwurf'),collection:'drafts',type:'Unversionierter Arbeitsstand'})
+ }
+ return entries
+}
 export function groupVersions(entries) {
- const groups=new Map()
+ const groups=new Map(), browserGroups=new Map()
  for(const entry of entries) {
+  if(entry.collection==='drafts')continue
   const key=`${entry.collection}:${identityOf(entry)}`
-  if(!groups.has(key))groups.set(key,{id:key,documentId:identityOf(entry),collection:entry.collection,versions:[]})
+  if(!groups.has(key)){
+   const group={id:key,documentId:identityOf(entry),collection:entry.collection,versions:[]}
+   groups.set(key,group)
+   if(['graphs','nodeGroups'].includes(entry.collection))browserGroups.set(group.documentId,group)
+  }
   groups.get(key).versions.push(entry)
  }
- return [...groups.values()].map(group=>{const versions=group.versions.sort((a,b)=>(b.version || 1)-(a.version || 1));return {...group,name:versions[0].name,type:versions[0].type,versions,latest:versions[0]}})
+ for(const draft of entries.filter(entry=>entry.collection==='drafts')){
+  const group=draft.fileIdentity && browserGroups.get(draft.fileIdentity)
+  if(group) group.draft=draft
+  else groups.set(draft.id,{id:draft.id,documentId:identityOf(draft),collection:'drafts',versions:[],draft})
+ }
+ return [...groups.values()].map(group=>{
+  const versions=group.versions.sort((a,b)=>(b.version || 1)-(a.version || 1))
+  const latest=versions[0]
+  const defaultEntry=group.draft || latest
+  return {...group,name:defaultEntry.name,type:(latest || defaultEntry).type,versions,latest,defaultEntry}
+ })
 }
 export function deletionState(workspace,entries) {
  return entries.map(entry=>({entry,references:dependencies(workspace,entry)}))

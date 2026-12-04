@@ -1,3 +1,4 @@
+import {geometryConditionView} from './condition-node.js'
 import { duplicateSelection, applyWires, connections, inspect, position, model } from './model.js'
 import { identityOf } from './documents.js'
 import { loadBuildingCopycat, loadFormCopycatWithMaterials } from './copycat-library.js'
@@ -16,12 +17,17 @@ export function duplicateNodes(mode, document, ids, copies, withConnections = tr
   const originalGroups = new Set((document.graph.nodeGroups || []).map(group => group.id))
   next = {...next,graph:{...next.graph,nodeGroups:(next.graph.nodeGroups || []).map(group => originalGroups.has(group.id) ? group : {...group,definitionId:group.id,inputConnections:{}})}}
   const entries = inspect(mode,next), copied = new Set(copies)
-  const internals=(next.graph.nodeGroups || []).filter(group=>!originalGroups.has(group.id) && (group.libraryReference || group.presentation==='vectorSplit')).map(group=>new Set(group.nodes))
+  const byId=new Map(entries.map(entry=>[entry.node.id,entry]))
+  const conditionalInternals=next.graph.nodes.filter(node=>copied.has(node.id) && node.studioFourWay)
+    .map(node=>geometryConditionView(byId.get(node.id),byId)).filter(Boolean)
+    .map(view=>new Set(view.nodes))
+  const internals=(next.graph.nodeGroups || []).filter(group=>!originalGroups.has(group.id) && (group.libraryReference || group.presentation==='vectorSplit')).map(group=>new Set(group.nodes)).concat(conditionalInternals)
   return applyWires(mode,next,entries,connections(entries).filter(wire => !copied.has(wire.target) || internals.some(members=>members.has(wire.source) && members.has(wire.target))))
 }
 export function referenceDisabled(entry, currentIdentity, readOnly = false, mode) {
-  if (readOnly) return 'Gespeicherte Versionen können nur betrachtet werden. Zuerst Ungespeichert wählen.'
+  if (readOnly) return 'Gespeicherte Versionen können nur betrachtet werden. Zuerst Unversioniert wählen.'
   if (!entry) return 'Einen Bibliothekseintrag auswählen.'
+  if(entry.collection==='drafts')return 'Den Entwurf zuerst als feste Version speichern, um ihn zu referenzieren.'
   if (identityOf(entry) === currentIdentity) return 'Keine Version des eigenen Graphen als Referenz einfügen.'
   if(mode==='form' && entry.mode==='building') return 'Diese Referenz benötigt den Gebäudegraphen.'
   if(mode==='building' && entry.collection==='nodeGroups' && entry.mode==='form') return ''

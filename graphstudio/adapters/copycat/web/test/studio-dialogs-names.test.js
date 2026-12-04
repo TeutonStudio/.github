@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { appendVersion, documentName, identityOf, namedWorkspace, renameDocument, mergeVersions } from '../src/documents.js'
+import { appendVersion, availableDocumentName, documentName, identityOf, namedWorkspace, renameDocument, mergeVersions } from '../src/documents.js'
+import { draftEntries } from '../src/version-groups.js'
 import { emptyWorkspace, validateWorkspace, migrateWorkspace } from '../src/storage.js'
 import { categoryOfNode, describeCatalogNode, filterCatalog, nodeCategories } from '../src/node-catalog.js'
 import { model } from '../src/model.js'
@@ -16,10 +17,23 @@ test('renaming is persistent identity metadata shared by every version and the d
   assert.deepEqual(renamed.graphs,before.graphs)
   const reloaded=migrateWorkspace(validateWorkspace(JSON.parse(JSON.stringify(renamed))))
   assert.equal(documentName(reloaded,'shared','Alter Entwurfsname'),'Gemeinsamer Name')
+  assert.equal(draftEntries(reloaded)[0].name,'Gemeinsamer Name')
   assert.deepEqual(namedWorkspace(reloaded).graphs.filter(e=>identityOf(e)==='shared').map(e=>e.name),['Gemeinsamer Name','Gemeinsamer Name'])
   assert.equal(namedWorkspace(reloaded).graphs.at(-1).name,'Andere Karte')
   assert.deepEqual(mergeVersions(renamed.graphs,namedWorkspace(reloaded).graphs),renamed.graphs)
   assert.equal(appendVersion(reloaded.graphs,{name:documentName(reloaded,'shared')},'shared').at(-1).version,3)
+})
+test('name collisions use current names across working drafts and fixed versions',()=>{
+  const data=emptyWorkspace()
+  data.graphs=appendVersion([], {name:'Alter Name'}, 'saved')
+  const renamed=renameDocument(data,'saved','Fenster')
+  const draft={document:{name:'Nur Arbeitsstand'}}
+  renamed.drafts={graph:draft, 'building:_new':draft}
+  assert.throws(()=>renameDocument(renamed,'other','  fEnStEr '), /bereits vergeben/)
+  assert.throws(()=>renameDocument(renamed,'other','Nur Arbeitsstand'), /bereits vergeben/)
+  assert.equal(availableDocumentName(renamed,'Nur Arbeitsstand','first-version',draft),'Nur Arbeitsstand')
+  assert.doesNotThrow(()=>renameDocument(renamed,'other','Alter Name'))
+  assert.doesNotThrow(()=>renameDocument(renamed,'saved','FENSTER'))
 })
 test('legacy version names resolve to the latest identity name until explicitly renamed',()=>{
   const data={...emptyWorkspace(),graphs:[{id:'one',mode:'building',document:{graph:{nodes:[]}},documentId:'legacy',name:'Alt',version:1},{id:'two',mode:'building',document:{graph:{nodes:[]}},documentId:'legacy',name:'Neu',version:2}]}
