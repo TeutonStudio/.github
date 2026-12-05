@@ -49,6 +49,9 @@ export function configureGraphProgram(doc,id,field,value) {
  if(isProgram(doc.graph.nodes.find(n=>n.id===id))) {
   if(field!=='resultType')throw new Error('Lua-Programme übernehmen einen verbundenen Skriptwert')
   const restored=leaveProgram(doc),projected=geometryDocument(restored)
+  // Returning to the original result type is not a new native constructor.
+  // Preserve the saved geometry result including roof edges and references.
+  if(resultOf(restored).resultType===value)return restored.graph
   const changed=native.configureGraphProgram(projected,id,field,value)
   return restoreGeometry(restored,{...projected,graph:changed}).graph
  }

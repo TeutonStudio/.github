@@ -24,10 +24,13 @@ export function Workspace({ children }) {
   const revision = useRef(0)
   const storedRevision = useRef(0)
   const lastSavedData = useRef(null)
+  const recoveryBackup = useRef(null)
   useEffect(() => { stored('workspace', 'current').then(value => {
+    recoveryBackup.current = value
     const workspace = value ? migrateWorkspace(validateWorkspace(value)) : emptyWorkspace()
     storedRevision.current = workspace._revision || 0
     for (const entry of Object.values(workspace.drafts)) readGraph(entry.document, entry.mode)
+    recoveryBackup.current = null
     lastSavedData.current = workspace
     currentData.current=workspace;setData(workspace)
   })
@@ -48,7 +51,7 @@ export function Workspace({ children }) {
   return <Context.Provider value={{ data:namedData, update, catalog, openPanel: target => { setTab(target); setPanel(true) } }}>
     <div inert={panel ? true : undefined}>{children}
     <div className="workspace-status" role="status">{error || (saved ? 'Im Browser gespeichert' : 'Wird im Browser gespeichert …')}
-      {error && <button onClick={() => downloadBackup(data)}>Sicherung exportieren</button>}</div>
+      {error && <button onClick={() => downloadBackup(recoveryBackup.current ?? data)}>Sicherung exportieren</button>}</div>
     <div className="texture-credit">Minecraft-Texturen: <a href="https://faithfulpack.net" target="_blank" rel="noreferrer">Faithful 64× Java · Faithful Resource Pack</a> · <a href="https://faithfulpack.net/license" target="_blank" rel="noreferrer">Lizenz</a></div></div>
     {panel && <LibraryPanel tab={tab} setTab={setTab} onClose={() => setPanel(false)} />}
   </Context.Provider>
