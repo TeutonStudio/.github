@@ -62,6 +62,14 @@ Die Funktionen von **SableSchlauch** und **CreateSableOptimization** sind inzwis
 
 ---
 
+## DistantHorizon DynamicTree Compat
+
+Ergänzt Distant Horizons um zusammenhängende Stamm-, Ast- und Wurzelmodelle für Dynamic Trees. Die Client-Mod unterstützt Minecraft 1.21.1 mit NeoForge.
+
+[README](https://github.com/TeutonStudio/DistantHorizonDynamicTreeCompat#readme) · [Issues](https://github.com/TeutonStudio/DistantHorizonDynamicTreeCompat/issues)
+
+---
+
 ## Ausblick
 
 In Arbeit
