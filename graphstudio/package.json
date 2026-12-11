@@ -1,14 +1,18 @@
 {
   "name": "teutonstudio-graphstudio",
-  "version": "0.3.0-alpha.1",
+  "version": "0.3.0-alpha.2",
   "private": true,
   "type": "module",
   "engines": {
     "node": ">=22.12.0"
   },
   "scripts": {
-    "test": "node --test rebuild/test/*.test.mjs",
+    "test": "node --test test/*.test.mjs rebuild/test/*.test.mjs",
     "build": "node scripts/build.mjs",
-    "preview": "npx --yes vite@7.3.7 preview --outDir dist --host 127.0.0.1 --port 4317"
+    "preview": "node scripts/serve.mjs",
+    "lua:scada": "node scripts/import-scada.mjs"
+  },
+  "devDependencies": {
+    "luaparse": "0.3.1"
   }
 }

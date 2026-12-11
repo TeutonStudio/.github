@@ -1,3 +1,0 @@
-.script-studio .lua-preview { margin: 0; padding: 12px; min-height: 100px; max-height: 36vh; overflow:auto; white-space: pre-wrap; overflow-wrap:anywhere; font: 13px ui-monospace,monospace; color: var(--mint); }
-.script-studio .preview-panel .hint { margin: 8px 12px; }
-.script-studio fieldset { min-width:0; }

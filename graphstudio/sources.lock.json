@@ -1,14 +1,15 @@
 {
-  "schema": 2,
+  "schema": 1,
   "copycat": {
     "repository": "https://github.com/TeutonStudio/Copycat-Architecture.git",
-    "commit": "a84da362ce1779732b4de1639c2e02965136719b",
-    "version": "0.6.4",
+    "commit": "67c1852a969595221340ace78bbb37f8ed23c1fe",
+    "version": "0.6.5",
+    "importedWebPath": "graphstudio/adapters/copycat/web",
     "license": "MIT"
   },
   "ccvisual": {
     "repository": "https://github.com/TeutonStudio/CCVisual.git",
-    "reference": "663c53c65588714445738c2fed677699b47a49e3",
-    "status": "native integration pending"
+    "browserAdapter": "shared-card",
+    "nativeTests": "available-in-local-checkout"
   }
 }

@@ -1,18 +1,72 @@
-# GraphStudio – deklarativer Neuaufbau (Alpha)
+# Graphstudio – gemeinsame Graphkarte (Alpha)
 
-Dieser **Entwicklungszweig** übernimmt den öffentlichen Copycat-Architecture-Editor (Master, a84da362ce1779732b4de1639c2e02965136719b, 0.6.4) als unveränderliche Buildbasis. Der native Kotlin-Geometriekern bleibt erhalten. Der Build holt genau diesen Commit, integriert den Skriptmodus in dieselbe React-Oberfläche und veröffentlicht nur nach erfolgreicher Prüfung des Copycat-Austauschkorpus. Kein separater leerer Commit auf main.
+Dieser Entwicklungszweig stellt den gemeinsamen Arbeitsplatz aus dem gesicherten Organisationsadapter `8ce6f2f9883f11db3f17ccbd53416357477cc3c4` wieder her. Der native Copycat-Kern ist unverändert auf **0.6.5**, Commit `67c1852a969595221340ace78bbb37f8ed23c1fe`, festgelegt. Skriptknoten ergänzen denselben Canvas, Knotenkatalog, Inspektor, Dateidialog und dieselbe Bearbeitungshistorie.
 
-## Bedienung
+## Starten und prüfen
 
-- `npm test`: Compiler-Regressionsfälle.
-- `npm run build`: öffentlicher Quellcheckout, JVM-Tests, Browser-Tests, JVM-Rückimport, Vite.
-- `npm run preview`: lokaler statischer Build, Port 4317.
-- Öffentliche Route nach erfolgreicher Freigabe: `/copycat/?editor=script` (bisherige Copycat-Route bleibt).
+```sh
+npm ci
+npm test
+npm run build
+npm run preview
+```
 
-Der Skriptmodus verwendet denselben GraphStudio-Rahmen, React Flow, Stil, IndexedDB-Arbeitsbereich und Sicherung. Skriptversionen sind in der Bibliothek sichtbar. Mit dem Ergebnisknoten „Programm“ wird ein Skript zusammengesetzt: Sequenz, Bedingung, While, Wiederholung, Aktionen und typisierte Werte. Reihenfolge folgt der sortierbaren Eingangsliste. Es gibt keine sichtbaren Ablaufleitungen. Mehrfach benutzte stabile Ausdrücke werden beim ersten Bedarf im passenden Gültigkeitsbereich als lokale Variable erzeugt; dynamische Sensorwerte bleiben bei jeder Nutzung aktuell. Die Lua-Vorschau führt nichts aus. JSON und Lua sind exportierbar.
+Lokal: `http://127.0.0.1:4317/copycat/?editor=graph`. Alte URLs mit `editor=form`, `editor=building` oder `editor=script` öffnen denselben Arbeitsplatz. Node.js ab 22.12 und Java 21 sind erforderlich. Der Build prüft den öffentlichen Quellpin, JVM-Regressionen, Browsermodell-Tests und den JVM–Browser–JVM-Austauschkorpus. Er veröffentlicht nichts.
+
+Unter **Bibliothek → Beispiel öffnen → Gemeinsame Anzahl · Segment und Lua** liegt ein bearbeitbares Beispiel: Derselbe Anzahlknoten steuert ein Segment und eine Lua-Wiederholung. Den Ergebnistyp zwischen **Lua-Programm** und **Segment** umstellen, um beide Ausgaben zu prüfen.
+
+## Eine Karte, ein Ergebnis
+
+Form-, Segment-, Gebäude-, Wert- und Skriptknoten können gleichzeitig auf derselben Karte liegen. **+ Knoten** öffnet die gemeinsame Suche; die Kategorie **Skripte und CC:Tweaked** enthält deklarative Aktionen, Bedingungen, Sequenzen und Schleifen. Es gibt keine getrennten Graph-Tabs und keine sichtbaren Kontrollflussleitungen.
+
+Der einzige Ergebnisknoten entscheidet über die Ausgabe. **Ausgabetyp → Lua-Programm** übernimmt einen angeschlossenen Skriptwert und zeigt Lua. Ein Geometrie-Ausgabetyp verwendet die native Vorschau. Beim Typwechsel bleiben die übrigen Knoten und die zuletzt verbundenen Programm-/Geometrieergebnisse erhalten; Undo/Redo umfasst den vollständigen Kartenzustand.
+
+Ganzzahl-, Anzahl-, Boolean- und Positionswerte stehen beiden Bereichen zur Verfügung. Statische Werte für Lua werden vom Kotlin-Kern ausgewertet: Ganzzahldivision, Überlaufprüfung und hB-Koordinaten werden nicht in JavaScript nachgebaut. 16 hB entsprechen einem Block; eine automatische Umrechnung in CC-Weltkoordinaten findet nicht statt. Sensor- und andere Laufzeitwerte dürfen keine statische Geometrie speisen.
+
+## Dateien und Bibliothek
+
+Gemischte Karten verwenden das Browserformat `graphstudio.graph`, `studio.schema: 1`. Es bewahrt die nativen Geometrie-DTOs, zusätzliche `LUA_`-Knoten, deren benannte Verbindungen und den inaktiven Ergebniszustand. Die Geometrieprojektion entfernt Skriptknoten ausschließlich für native Berechnungen und den ausdrücklich benannten Minecraft-Export. **Graph-JSON exportieren** erhält immer die ganze Karte; **Lua exportieren** erzeugt `main.lua` für ein Programm-Ergebnis.
+
+Für Skriptkarten erzeugt der Dateidialog **Graphpaket für CCVisual**. Die `.graphpack`-Datei hat ein versioniertes Manifest mit Lua-Einstieg, exakten Graphreferenzen und verwendeten CC-Knoten. Importierte Lua-Projekte behalten ihren Projektdateisatz auch für dynamisch bestimmte Modulpfade. CCVisual öffnet die Datei am Programmiercomputer über **Datei → Graphpaket importieren**.
+
+Unter **Bibliothek → Verlinkte Mods** kann ein öffentliches GitHub-Repository mit Zweig, Tag oder Commit verknüpft werden. GraphStudio fixiert den Commit und liest optional `ccvisual.api.json` mit `schema: 1` und einer Liste `calls`. Jeder Eintrag beschreibt `receiver` (`peripheral`, `nickname`, `global` oder `module`), gegebenenfalls `api`, `method`, `arguments` mit Name und Typ sowie `output` (`SCRIPT` oder ein Werttyp). Fehlt das Manifest, versucht GraphStudio, Deklarationen mit erkennbarem CC-Empfänger und `@LuaFunction` in Java und Kotlin zu finden. **CC-Aufruf** zeigt die gefundenen Knoten und bietet einen frei konfigurierbaren Aufruf für dynamische Methoden.
+
+Bestehende Form-/Gebäudekarten öffnen weiterhin über die 0.6.5-Konverter. Alpha-Dateien im Format `graphstudio.declarative-lua` und gespeicherte `scriptDraft`/`scriptVersions` werden mit ihren IDs, Positionen und Versionsnummern in dieselbe Bibliothek übernommen. Wiederholte Migration erzeugt keine weiteren Einträge. Browserrevisionen und Konfliktschutz bleiben erhalten. Backups vor einem Wechsel des Website-Ursprungs exportieren.
+
+### CC-Aeroworks und Pult-Demos
+
+Die gemeinsame Knotenpalette enthält **CC-Aeroworks** mit dem öffentlichen Lua-Vertrag von Version 1.6.0. Aktionen mit Rückgabe in die Sequenz aufnehmen und danach den zugehörigen Rückgabeknoten verbinden. Diese Verbindung übernimmt den bereits erzeugten Wert. Optionen für optionale Argumente und direkte Handles stehen am jeweiligen Knoten.
+
+**CC-Aeroworks → Pult-Demos** öffnet die 13 bearbeitbaren Originalprogramme und die typisierten Beispiele. Die Bibliothek zeigt, ob ein Programm auf einem verkabelten oder eingebetteten Computer läuft oder als Display-Handler gebunden werden soll. **Lua exportieren** erzeugt die Datei für CraftOS. **Export …** erzeugt den Graphpack für CCVisual. Ein Display-Handler wird im Pult einem Display zugewiesen.
+
+Der Build vergleicht die Prüfsummen von Katalog und Demos mit `aeroworks/source.json`. Änderungen aus dem CC-Aeroworks-Checkout lassen sich mit `node scripts/aeroworks-demos.mjs --sync /pfad/zu/CC-Aeroworks` übernehmen.
+
+## Referenzen betrachten und weiterbearbeiten
+
+Ein Doppelklick auf eine Graphreferenz oder **Referenzierten Graph öffnen** im Inspektor öffnet deren genaue Version auf demselben Canvas. Der Breadcrumb darüber zeigt die Graphnamen und ergänzend die Version. Seine Einträge und **Zurück** führen zu den übergeordneten Graphen; Auswahl, Canvas-Ausschnitt, Vorschauziel und Undo/Redo bleiben erhalten. Feste Versionen sind schreibgeschützt. Die Ansicht zeigt die ursprüngliche Definition mit ihren Standardwerten, unabhängig von den Argumenten der Referenzinstanz.
+
+**Unversioniert** bezeichnet den automatisch im Browser gesicherten, bearbeitbaren Arbeitsstand eines Graphen. Ein vorhandener Arbeitsstand wird wiederhergestellt. Fehlt er, beginnt er bei der neuesten bekannten festen Version, auch wenn gerade eine ältere Referenz betrachtet wird. **Als vN speichern** erzeugt ausdrücklich eine feste Version; ohne weitere Änderungen entspricht sie dem Arbeitsstand. Referenzen in anderen Graphen behalten ihre bisherige Versionsbindung.
+
+Der **Copycat-Grundform**-Knoten bietet ausschließlich Grundformen an. Gespeicherte Copycats und Formdateien werden über allgemeine Graphreferenzen eingesetzt. Vorhandene Copycat-Referenzen bleiben lesbar und können ebenfalls über den Breadcrumb geöffnet werden; unveränderliche Versionen werden dafür nicht umgeschrieben.
+
+Native Referenzen liefern ihre eingebetteten `graphDefinitions`. Neue gemischte Referenzen und ältere Gruppenformate erhalten zusätzlich ihre ursprüngliche Definition samt Ressourcen unter `studio.referenceSources`. Dieser optionale Bestandteil des Browserformats bleibt beim JSON-Export erhalten. Fehlt bei einer alten Referenz die Quelle, kann nur dieselbe Version aus der Bibliothek verwendet werden; andernfalls erscheint eine Diagnose. Eine neuere Version wird niemals stillschweigend geöffnet.
 
 ## Prüfgrenze
 
-Dies ist ein **Teilprototyp**, kein fertiger Ersatz für das bisherige Organisations-GraphStudio. Der öffentliche Master von Copycat-Architecture ist älter als der bisherige Organisationsadapter. Dessen neuere Form-/Gebäudefunktionen, Dokumentformate und gespeicherte Entwürfe müssen vor einem produktiven Austausch migriert und gegengetestet werden. Die bisherige Organisationsversion wurde auf dem Zweig `backup/graphstudio-before-rebuild-2026-12-03` bewahrt.
+Der Browser erzeugt Lua. CC:Tweaked führt es im Spiel aus. Die aktuelle CCVisual-Implementierung übernimmt die Graphpakete und veröffentlicht den gespeicherten Stand zur Ausführung. Bestehende native Graphreferenzen behalten ihre geprüften Schnittstellen; gemischte Referenzen werden als versionierte, eingefrorene Gruppen eingebettet. Eine Veröffentlichung oder ein Produktivwechsel erfolgt durch diese lokale Reparatur nicht.
 
-44 Knotendefinitionen einschließlich Programm, universell verwendbarer Grundwerte, Operatoren und ausgewählter CC:Tweaked-Methoden. Noch nicht vollständig: ein semantisch gemeinsamer universeller Knotenkatalog und Graphreferenzen zwischen beiden Fachkernen; getrennte Kategorien für Segment-/Universalgraphen; Lua-Import, Funktionen, Variablen, Ereignisse, Mehrfachrückgaben, Metagraphen; vollständiger API-Katalog; native CCVisual-Anbindung und Cobalt-/Minecraft-Abnahme. Der experimentelle Browsercompiler ist nur für diese eingeschränkte deklarative Teilmenge zuständig. Die bisherigen Alpha-Quellen bleiben im Sicherungszweig erhalten. **Kein Produktivwechsel vor diesen Prüfungen.**
+## cc-mek-scada als Graphprojekt betrachten
+
+Der lokale Import nimmt die Lua-Dateien aus dem Upstream-Commit `46b42c04c5d894384aa07c209b53c0932e0a8dcd` und erzeugt Graphen für Ordner, Dateien und einzelne Funktionen. Versionierte Graphreferenzen verbinden Definitionen, Modulimporte, Programmeinstiege und statisch aufgelöste Funktionsaufrufe. Der Inspektor zeigt die Lua-Quelle und kennzeichnet Aufrufe ohne statisch aufgelöstes Ziel. Die Projektübersicht führt über **Im Graph-Editor bearbeiten** auf die gemeinsame Graphkarte.
+
+```sh
+npm ci
+npm run lua:scada -- /pfad/zu/cc-mek-scada
+npm run preview
+```
+
+Der Checkout muss den festgelegten Commit enthalten. Die Projektdatei landet unter `.cache/lua-projects/cc-mek-scada.json`. Die lokale Ansicht öffnet sich unter `http://127.0.0.1:4317/copycat/?editor=graph&luaProject=cc-mek-scada`.
+
+Im normalen Editor sind Zuweisungen, Aufrufe, Schleifen, Bedingungen und ihre Ausdrücke als Lua-Syntaxknoten verbunden. Große Ausdrücke und Funktionsdefinitionen öffnen sich als Teilgraphen. **Lua-Knoten suchen** wählt einen Knoten aus und zentriert die Karte. Im Inspektor lassen sich etwa Literale und Operatoren bearbeiten, Anweisungen umordnen und Eingänge neu verbinden. Die Lua-Felder übernehmen Änderungen beim Verlassen des Felds oder mit Strg+Enter.
+
+**Lua exportieren** schreibt den ausgewählten Modul- oder Funktionsgraphen. Moduldateien übernehmen geänderte eingebettete Funktionsdefinitionen aus ihren Arbeitsständen. Aufrufe und Modulimporte behalten die Lua-Syntax für den ursprünglichen Pfad. Beim Versionsspeichern und Graph-JSON-Export wird der eingebundene Quelltext festgehalten. Der Lua-Export wird geparst. Ausführung im Minecraft- oder ComputerCraft-Emulator ist ein separater Schritt.

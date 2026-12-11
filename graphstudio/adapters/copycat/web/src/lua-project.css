@@ -1,0 +1,27 @@
+.lua-project .lua-project-workbench {
+  grid-template-columns: minmax(0, 1fr) clamp(270px, 36%, 620px);
+  gap: 10px;
+}
+.lua-project-heading {flex-wrap:wrap}
+.lua-project-heading input {max-width:100%}
+.lua-project-node {
+  width: 236px;
+  min-height: 65px;
+  padding: 9px 12px;
+  background: #243943;
+  border: 1px solid #6b909e;
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+.lua-project-node.is-selected {border-color:var(--mint)}
+.lua-project-node small,.lua-project-results small {display:block;margin-top:3px;color:var(--muted)}
+.lua-project-inspector {display:flex;flex-direction:column;min-height:0}
+.lua-project-inspector-body {padding:10px 12px;overflow:auto;min-height:0;overflow-wrap:anywhere}
+.lua-project-inspector-body label {display:grid;gap:4px}
+.lua-project-inspector-body h2 {font-size:16px;margin:12px 0}
+.lua-project-results {padding:0;list-style:none;max-height:210px;overflow:auto}
+.lua-project-results button {width:100%;text-align:left}
+.lua-project-source {padding:10px;overflow:auto;max-height:54vh;background:#171c21;font-size:12px;overflow-wrap:normal}
+@media (max-width: 700px) {
+  .lua-project .lua-project-workbench {grid-template-columns:1fr;grid-template-rows:minmax(0,1.1fr) minmax(0,1fr)}
+}

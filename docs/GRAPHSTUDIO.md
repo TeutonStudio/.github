@@ -6,7 +6,11 @@ Ein Editor, eine Bibliothek, ein gemeinsames Typ- und Anschlusssystem für Copyc
 
 ## Entwicklungszweig
 
-Die erste Alpha nutzt den gepinnten Copycat-Architecture-Master a84da362ce1779732b4de1639c2e02965136719b als Buildbasis; der Organisationsstand ist gesichert. Die Skriptansicht wird im gleichen React-Flow-Arbeitsplatz geöffnet. Die gemeinsame Bibliothek führt Skriptversionen neben den Geometriegraphen. Der Lua-Compiler erzeugt lokale Zwischenergebnisse für mehrfach genutzte stabile Ausdrücke im sicheren Gültigkeitsbereich. Sensorabfragen sind standardmäßig live; keine spekulative Auswertung von nicht gewählten Zweigen. Lua wird im Browser nur erzeugt, nicht ausgeführt.
+Die gemeinsame Graphkarte basiert auf dem gesicherten Organisationsadapter `8ce6f2f9883f11db3f17ccbd53416357477cc3c4` und dem öffentlichen Copycat-Kern 0.6.5 (`67c1852a969595221340ace78bbb37f8ed23c1fe`). Geometrie und deklarative Skripte verwenden denselben Canvas, Katalog, Inspektor und Dateidialog. Ein Ergebnisknoten wählt die Ausgabe; es gibt keine getrennten Form-, Gebäude- oder Skriptansichten.
+
+Das versionierte Browserformat bewahrt native Geometrie und Skriptknoten zusammen. Native Berechnungen erhalten eine Geometrieprojektion; gemeinsame statische Ganzzahlen, Anzahlen, Boolean- und hB-Positionswerte werden vom Kotlin-Kern für die Lua-Projektion ausgewertet. Laufzeitabhängige Skriptwerte können keine statische Geometrie speisen. Der Lua-Compiler erhält die bisherige verzögerte Auswertung und die Live-Semantik von Sensorabfragen. Er führt keine Programme aus.
+
+Alte Geometriedokumente sowie Alpha-Skriptdateien und gespeicherte Skriptversionen werden in derselben Bibliothek geöffnet. Graph-JSON erhält die gesamte Karte; ein expliziter Minecraft-Export enthält nur die native Projektion. Prüfungen und Bedienung stehen im [Graphstudio README](../graphstudio/README.md).
 
 ## Abnahmekriterien vor Veröffentlichung
 
