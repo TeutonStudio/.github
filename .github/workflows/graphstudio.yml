@@ -28,6 +28,9 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
+      - name: Install GraphStudio dependencies
+        run: npm ci
+        working-directory: graphstudio
       - name: Test build and channel isolation
         run: npm test
         working-directory: graphstudio
