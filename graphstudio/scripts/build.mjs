@@ -1,5 +1,6 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { buildAeroworksDemos } from './aeroworks-demos.mjs'
 import { root, lock, run, assertPublicSource, treeHash } from './common.mjs'
 
 const args = process.argv.slice(2)
@@ -63,6 +64,7 @@ rmSync(output, { recursive: true, force: true })
 cpSync(join(root, 'shell'), output, { recursive: true })
 cpSync(join(root, '../docs/GRAPHSTUDIO.md'), join(output, 'plan.md'))
 cpSync(join(web, 'dist'), join(output, 'copycat'), { recursive: true })
+buildAeroworksDemos(join(output, 'lua-projects'))
 writeFileSync(join(output, 'studio.json'), JSON.stringify({
   schema: 1, channel: 'public', builtAt: new Date().toISOString(),
   adapters: [
@@ -74,7 +76,8 @@ writeFileSync(join(output, 'studio.json'), JSON.stringify({
       exchangeCases: nativeCorpus.cases.length,
       compatibility, binaryReleaseTested: false },
     { id: 'ccvisual', name: 'CC Visual', status: 'experimental-in-shared-card', checks: {},
-      note: 'Deklarative Lua-Erzeugung in derselben Graphkarte. Native CCVisual- und Minecraft-Laufzeitabnahme weiterhin offen.' }
+      graphPackSchemas: [1, 2], luaCatalog: 'CC-Aeroworks 1.6.0',
+      note: 'CC-Aeroworks-Knoten und Pult-Demos auf derselben Graphkarte. Graphpack 1 und 2 sind in CCVisual importierbar.' }
   ]
 }, null, 2) + '\n')
 console.log(`Public Graphstudio built: ${output}`)

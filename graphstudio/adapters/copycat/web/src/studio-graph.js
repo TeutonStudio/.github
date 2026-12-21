@@ -1,6 +1,6 @@
 import {acceptsSyntax, checkSyntaxNode, exportLuaSyntax, isLuaSyntax, newSyntax, syntaxDefinition, syntaxKinds, syntaxPalette, syntaxPorts} from './lua-syntax.js'
 import * as native from './generated/engine.mjs'
-import {catalog,portsFor,newNode as luaNode,compile,validateGraph,compatible} from './lua-graph.mjs'
+import {catalog,definitionFor,portsFor,newNode as luaNode,compile,validateGraph,compatible} from './lua-graph.mjs'
 
 // One browser document, one node ID space and one result. Native projections are
 // transient: only this document may be stored, versioned or exported as a card.
@@ -13,7 +13,7 @@ const shared=new Set(['INT','COUNT','BOOLEAN','POSITION'])
 const declarativeKinds=Object.keys(catalog).filter(k=>k!=='RESULT'&&!shared.has(k)).map(k=>'LUA_'+k)
 export const scriptKinds=[...declarativeKinds,...syntaxPalette]
 export const scriptNames={...Object.fromEntries(declarativeKinds.map(k=>[k,catalog[k.slice(4)].label])),...syntaxKinds}
-export const scriptDefinition=node=>isLuaSyntax(node)?syntaxDefinition(node):catalog[node.kind.slice(4)]
+export const scriptDefinition=node=>isLuaSyntax(node)?syntaxDefinition(node):definitionFor({...node,kind:node.kind.slice(4)})
 export const scriptPorts=node=>isLuaSyntax(node)?syntaxPorts(node):portsFor({...node,kind:node.kind.slice(4)})
 const clone=value=>structuredClone(value)
 const fail=message=>{throw new Error(message)}
@@ -69,7 +69,7 @@ export function studioEntries(document) {
 }
 export function acceptsStudio(port,entry) {
  const from=entry?.outputType
- return !!from&&(port?.types||[]).some(to=>compatible(from,to)||acceptsSyntax(from,to)||from==='ROOF'&&to==='WALL')
+ return !!from&&(port?.types||[]).some(to=>compatible(from,to,entry.node.kind?.slice(4))||acceptsSyntax(from,to)||from==='ROOF'&&to==='WALL')
 }
 export function validateStudio(document) {
  if(!isStudio(document))return document
@@ -129,6 +129,8 @@ export function leaveProgram(document) {
 
 // Only reachable SCRIPT nodes are lowered. Shared static values are evaluated
 // by the pinned Kotlin evaluator, preserving its overflow/division/unit rules.
+export const sharedValueForPack=(document,library,id)=>native.sharedGraphValue(geometryDocument(document),library,id)
+
 export function luaProjection(document,library={forms:{},modules:{}},selected='') {
  validateStudio(document)
  const entries=new Map(studioEntries(document).map(r=>[r.node.id,r])),root=resultOf(document)
@@ -147,7 +149,7 @@ export function luaProjection(document,library={forms:{},modules:{}},selected=''
    for(const p of entry.ports)if(p.source){visit(p.source);edges.push({from:p.source,to:id,port:p.id})}
   } else {
    if(!['INT','COUNT','BOOLEAN','POSITION'].includes(entry.outputType))fail('Dieser Geometriewert kann nicht als Lua-Wert verwendet werden: '+entry.outputType)
-   const result=native.sharedGraphValue(geometryDocument(document),library,id)
+   const result=sharedValueForPack(document,library,id)
    if(result.type==='POSITION') {
     nodes.push({id,kind:'POSITION',x:n.x,y:n.y,params:{}})
     for(const axis of ['x','y','z']){const part=fresh(id+'_'+axis);nodes.push(literal(part,'INT',result.value[axis]));edges.push({from:part,to:id,port:axis})}

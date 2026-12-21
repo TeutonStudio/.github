@@ -96,7 +96,7 @@ export function createLuaEditorProject(project) {
   }
   const identity=id=>projectGraphIdentity(project,id)
   const refFor=(entry,extra={})=>({
-    documentId:identity(entry.id), version:1, collection:'luaProject', revision:project.revision,
+    documentId:identity(entry.id), version:1, collection:'luaProject', revision:project.revision, projectSlug:project.slug,
     name:entry.name, graphId:entry.id, file:entry.file, start:entry.start, end:entry.end, ...extra
   })
   function card(id) {
@@ -191,7 +191,7 @@ export function createLuaEditorProject(project) {
         inputs:[],scriptInputs:{},libraryReference:refFor(destination,{relation:ref.relation}),params:{output:'LUA_LINK',ports:[],pieces:['']}})
     }
     const result={id:identity(id),name:title(entry),graphNodes,rootId,source:{
-      identity:identity(id),graphId:id,revision:project.revision,file:entry.file,line:entry.line,start:entry.start,end:entry.end,
+      identity:identity(id),graphId:id,revision:project.revision,projectSlug:project.slug,file:entry.file,line:entry.line,start:entry.start,end:entry.end,
       kind:entry.kind,output:portType(tree.node),wrap:portType(tree.node)==='LUA_EXPRESSION'?'expression':null
     }}
     cards.set(id,result)
@@ -206,5 +206,5 @@ export function createLuaEditorProject(project) {
     }
     return card(ref.graphId)
   }
-  return {card,fromReference,identity}
+  return {card,fromReference,identity,project}
 }

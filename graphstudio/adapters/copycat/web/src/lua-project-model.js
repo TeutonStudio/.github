@@ -37,15 +37,22 @@ export function projectSource(project,document) {
 }
 
 export function projectSourceUrl(project,document,line=document.line) {
-  if(!document.file || !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(project.repository))return null
+  if(project.metadata || !document.file || !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(project.repository))return null
   return project.repository+'/blob/'+project.revision+'/'+document.file.split('/').map(encodeURIComponent).join('/')+'#L'+line
 }
 
-let projectLoad
-export function loadLuaProject() {
-  projectLoad ||= fetch('../lua-projects/cc-mek-scada.json').then(response=>{
-    if(!response.ok)throw new Error('Das Lua-Projekt wurde in dieser lokalen Vorschau noch nicht bereitgestellt.')
-    return response.json()
-  }).then(validateLuaProject).catch(error=>{projectLoad=null;throw error})
-  return projectLoad
+const projectLoads=new Map()
+export function isLuaProjectName(name) {
+  return typeof name==='string' && (name==='cc-mek-scada' || /^cc-aeroworks-[a-z]+(?:-[a-z]+)*$/.test(name))
+}
+export function loadLuaProject(name='cc-mek-scada') {
+  if(!isLuaProjectName(name))return Promise.reject(new Error('Unbekanntes Lua-Projekt.'))
+  if(!projectLoads.has(name)){
+    const loading=fetch('../lua-projects/'+name+'.json').then(response=>{
+      if(!response.ok)throw new Error('Das Lua-Projekt wurde in dieser Vorschau noch nicht bereitgestellt.')
+      return response.json()
+    }).then(validateLuaProject).catch(error=>{projectLoads.delete(name);throw error})
+    projectLoads.set(name,loading)
+  }
+  return projectLoads.get(name)
 }

@@ -1,3 +1,7 @@
+import {isLuaProjectName} from './lua-project-model.js'
+import {AeroworksLibrary,AeroworksExample} from './AeroworksLibrary.jsx'
+import {graphPack,zipGraphPack} from './graph-pack.js'
+import {genericCall} from './cc-catalog.js'
 import { setGeometryConditionMode } from './geometry-condition.js'
 import { GraphNameForm } from './GraphNameForm.jsx'
 import { Modal } from './Modal.jsx'
@@ -40,6 +44,7 @@ import { SidePanels } from './SidePanels.jsx'
 import { ArrangementPanel } from './ArrangementGrid.jsx'
 import { authoringBuildingNode } from './studio-engine.mjs'
 import { Workspace, useWorkspace } from './Workspace.jsx'
+import { draftFingerprint } from './version-groups.js'
 import { loadBuildingCopycat, loadFormCopycatWithMaterials } from './copycat-library.js'
 import { applyCopycatOption } from './copycat-selection.js'
 import { insertNodeGroup, mergeLibraries, saveNodeGroup } from './node-groups.js'
@@ -101,7 +106,12 @@ function useHistory(initial) {
   const redo = () => setState(state => state.future.length ? {
     current: state.future[0], past: [...state.past, state.current], future: state.future.slice(1)
   } : state)
-  return { ...state, push, undo, redo, restore:setState, reset:next => setState({current:structuredClone(next),past:[],future:[]}) }
+  const reset = next => {
+    const current=structuredClone(next)
+    setState({current,past:[],future:[]})
+    return current
+  }
+  return { ...state, push, undo, redo, restore:setState, reset }
 }
 
 function downloadJson(document, mode) {
@@ -115,13 +125,15 @@ function downloadJson(document, mode) {
 }
 
 function Studio({ mode, active, project, importedEntry }) {
-  const { data: savedData, update: updateWorkspace } = useWorkspace()
+  const { data: savedData, update: updateWorkspace, removedEntry } = useWorkspace()
   const requestedScript=new URLSearchParams(location.search).get('scriptId')
   const requested=savedData.graphs.find(e=>e.legacyScriptKey===requestedScript)
   const draft = importedEntry
     ? savedData.drafts[mode+':'+importedEntry.documentId] || {...importedEntry,fileIdentity:importedEntry.documentId}
     : requested || savedData.drafts.graph || savedData.drafts[mode] || savedData.drafts.form
   const history = useHistory(() => draft ? openCard(draft,baseLibrary).document : newCard())
+  const skippedAutosaves=useRef(null)
+  const handledRemoval=useRef(removedEntry)
   const [fileIdentity,setFileIdentity] = useState(draft?.fileIdentity || null)
   const [draftIdentity,setDraftIdentity] = useState(draft?.fileIdentity || null)
   const [externalVersion,setExternalVersion] = useState(null)
@@ -132,6 +144,10 @@ function Studio({ mode, active, project, importedEntry }) {
   const [viewVersion,setViewVersion] = useState(null), [versionLayouts,setVersionLayouts] = useState({})
   const [draftLibrary,setLibrary] = useState(() => draft ? openCard(draft,baseLibrary).library : baseLibrary)
   const [draftMaterials,setMaterials] = useState(draft?.materials ?? {})
+  if (!skippedAutosaves.current) {
+    skippedAutosaves.current=new WeakMap()
+    if (!draft) skippedAutosaves.current.set(history.current,{draftLibrary,draftMaterials,draftIdentity})
+  }
   const rawViewedEntry = externalVersion?.id===viewVersion ? externalVersion : [...savedData.graphs.map(e=>({...e,collection:"graphs"})),...savedData.nodeGroups.map(e=>({...e,collection:"nodeGroups"}))].find(entry => entry.id === viewVersion)
   const viewedEntry = useMemo(()=>rawViewedEntry?graphCardEntry(rawViewedEntry,baseLibrary):null,[JSON.stringify(rawViewedEntry)])
   const readOnly = Boolean(viewedEntry)
@@ -152,21 +168,15 @@ function Studio({ mode, active, project, importedEntry }) {
   const [referenceDialog,setReferenceDialog]=useState(false),[referenceTarget,setReferenceTarget]=useState(null),[groupPreview,setGroupPreview]=useState({})
   const [fileDialog,setFileDialog] = useState(false), [jsonDialog,setJsonDialog] = useState(false)
   const [contextMenu,setContextMenu] = useState(null)
-  useEffect(() => {
-    if(readOnly) return
-    updateWorkspace(data => {
-      const previous = data.drafts.graph, document = history.current
-      if(previous?.document === document && previous?.library === draftLibrary && previous?.materials === draftMaterials && previous?.fileIdentity === draftIdentity) return data
-      const entry={mode,document,library:draftLibrary,materials:draftMaterials,fileIdentity:draftIdentity,references:savedReferences(document)}
-      return {...data,drafts:{...data.drafts,graph:entry,[mode]:entry,[`${mode}:${draftIdentity || '_new'}`]:entry}}
-    })
-  }, [mode, history.current, draftLibrary, draftMaterials, draftIdentity, readOnly])
   const [diagnostics,setDiagnostics] = useState([])
   const [selected, setSelected] = useState(null)
   const [selectedWire, setSelectedWire] = useState(null)
   const [message, setMessage] = useState(null)
   const [flow, setFlow] = useState(null)
   const [nodeDialog, setNodeDialog] = useState(false)
+  const [showCallables,setShowCallables] = useState(false)
+  const [callableQuery,setCallableQuery] = useState('')
+  const [packing,setPacking] = useState(false)
   const [workspace, setWorkspace] = useState(0)
   const [graphShare, setGraphShare] = useState(68)
   const [arrangementCollapsed,setArrangementCollapsed] = useState(false)
@@ -243,7 +253,9 @@ function Studio({ mode, active, project, importedEntry }) {
     requestedReference.current=token
     Promise.all([import('./LuaProjectEntry.jsx'),import('./lua-project-editor.js'),import('./lua-project-model.js')])
       .then(async ([{luaProjectEntry},{createLuaEditorProject},{loadLuaProject}])=>{
-        importedProject.current ||= createLuaEditorProject(await loadLuaProject())
+        if(importedProject.current?.project.revision!==reference.revision) {
+          importedProject.current=createLuaEditorProject(await loadLuaProject(reference.projectSlug || luaSource?.projectSlug || query.get('luaProject') || undefined))
+        }
         if(requestedReference.current!==token)return
         transact(()=>{
           const source=importedProject.current.fromReference(reference)
@@ -267,16 +279,19 @@ function Studio({ mode, active, project, importedEntry }) {
   const extraConditionConnected=geometryCondition && [2,3,4].some(index=>geometryCondition.ports[index].source)
   const kinds = luaSource ? model.building.filter(kind=>isLuaSyntax({kind})) : mode === 'form' ? model.form.map(type => type.kind).filter(kind => kind !== 'OUTPUT' && !['POSITION_Y','POSITION_Z'].includes(kind)) : model.building.filter(kind => !isLuaSyntax({kind}) && !['RESULT','POSITION_Y','POSITION_Z'].includes(kind) && !(model.building.includes('SERVICE_SHAFT_SEGMENT') && ['SERVICE_SHAFT','ELEVATOR_SHAFT'].includes(kind)) && !(model.directAreas && ['SEGMENT_LAYOUT','ROOM_GEOMETRY','ROOF_LEVEL','ROOF_LAYOUT'].includes(kind)))
   const edgeId = ({ target, port }) => `${target}/${port}`
+  // A Lua-only program still serializes the building schema's default wall.
+  const hideEmptyWall = luaSource || (isProgram(cardResult(document)) &&
+    document.graph.nodes.every(n=>n.id==='empty_wall'||isScript(n)||isProgram(n)))
   const nodePresentation = useMemo(() => {
     const parameters=mode==='building'?graphParameters(document):[]
     const hidden=new Set(foldedGroups.flatMap(group=>group.nodes))
-    if(luaSource)hidden.add('empty_wall')
+    if(hideEmptyWall)hidden.add('empty_wall')
     const ordinary=entries.filter(data=>!hidden.has(data.node.id)).map(data=>({
       id:data.node.id,type:'architect',data:{...data,node:data.node.kind==='COPYCAT'&&referenceAt(document,data.node.id,library)?{...data.node,kind:'GRAPH_REFERENCE'}:data.node,mode,parameters:data.node.id===resultNode.node.id?parameters:[],onParameterOrder:readOnly?undefined:order=>transact(()=>commit({...document,graph:orderGraphParameters(document,order)})),onInputOrder:readOnly?undefined:order=>transact(()=>commit(configureDocument(mode,document,data.node.id,'$inputOrder',order))),onControl:readOnly?undefined:(path,value)=>transact(()=>commit(configureDocument(mode,document,data.node.id,path,value))),onOperation:readOnly?undefined:kind=>model.operators?.[data.node.kind]?transact(()=>commit(changeOperator(mode,document,data.node.id,kind))):changeOperation(data.node.id,kind),reference:referenceAt(document,data.node.id,library),diagnostic:diagnostics.find(item=>item.nodeId===data.node.id)?.message,hasOutput:data.node.id!==resultNode.node.id && data.outputType!=='LUA_LINK',groupName:document.graph.nodeGroups?.find(group=>group.nodes.includes(data.node.id))?.name},position:{x:data.node.x,y:data.node.y}
     }))
     const grouped=foldedGroups.map(group=>({id:group.id,type:'architect',position:group.position,data:{node:{id:group.id,kind:group.presentation==='geometryCondition'?'CONDITIONAL':group.presentation==='vectorSplit'?'VECTOR_SPLIT':'REFERENCE',name:group.name},conditionExpanded:group.presentation==='geometryCondition',mode,onOperation:group.presentation==='vectorSplit'&&!readOnly?kind=>changeOperation(group.id,kind):undefined,ports:group.ports.map(port=>({...port,name:port.name || portName({...port,id:port.targetPort},entries.find(e=>e.node.id===port.targetNode).node)})),outputs:group.outputs,outputType:group.outputs[0]?.type,hasOutput:group.outputs.length>0,reference:group.libraryReference,diagnostic:diagnostics.find(item=>group.nodes.includes(item.nodeId))?.message}}))
     return [...ordinary,...grouped]
-  },[entries,document,foldedGroups,diagnostics,readOnly,mode,library])
+  },[entries,document,foldedGroups,diagnostics,readOnly,mode,library,hideEmptyWall])
   const nodes = useMemo(() => {
     const selected = new Set(selectedIds)
     return nodePresentation.map(node => ({...node,selected:selected.has(node.id)}))
@@ -343,17 +358,56 @@ function Studio({ mode, active, project, importedEntry }) {
       setSelected(null);setSelectedIds([]);setSelectedWire(null)
     })
   }
-  const open = raw => {
-    remember();setAncestors([]);setExternalVersion(null);setViewport(null);setFlow(null)
-    setPreviewMode('graph')
-    setFileIdentity(null);setDraftIdentity(null);setFileDialog(false)
+  const resetCard = (raw, pristine=false) => {
     const opened=openCard({document:raw},baseLibrary)
-    setViewVersion(null);history.reset(opened.document);setLibrary(opened.library);setMaterials(opened.materials)
-    setSelected(null)
-    setSelectedWire(null)
-    setSelectedIds([])
+    const current=history.reset(opened.document)
+    if (pristine) skippedAutosaves.current.set(current,{draftLibrary:opened.library,draftMaterials:opened.materials,draftIdentity:null})
+    setLibrary(opened.library);setMaterials(opened.materials)
+    setExternalVersion(null);setViewVersion(null);setViewport(null);setFlow(null);setPreviewMode('graph')
+    setFileIdentity(null);setDraftIdentity(null)
+    setSelected(null);setSelectedWire(null);setSelectedIds([])
     setWorkspace(key => key + 1)
   }
+  const open = raw => {
+    remember();setAncestors([]);setFileDialog(false)
+    resetCard(raw)
+  }
+
+  useEffect(() => {
+    if (!removedEntry || handledRemoval.current === removedEntry) return
+    handledRemoval.current=removedEntry
+    const {identity,draftFingerprints,versionIds}=removedEntry
+    const wasRemoved=state=>versionIds.has(state.viewVersion)
+      || (identity && (state.fileIdentity===identity || state.draftIdentity===identity))
+      || (!state.viewVersion && draftFingerprints.size && draftFingerprints.has(draftFingerprint({
+        fileIdentity:state.draftIdentity,document:state.history.current,library:state.draftLibrary,materials:state.draftMaterials
+      })))
+    for (const [key,state] of sessions.current) if (wasRemoved(state)) sessions.current.delete(key)
+    for (const [key,entry] of knownSources.current) {
+      if (versionIds.has(entry.id) || (identity && identityOf(entry)===identity)) knownSources.current.delete(key)
+    }
+    if (versionIds.size) setVersionLayouts(layouts=>Object.fromEntries(Object.entries(layouts).filter(([id])=>!versionIds.has(id))))
+    if (wasRemoved({fileIdentity,draftIdentity,viewVersion,history,draftLibrary,draftMaterials})) {
+      // The deleted working copy may still be in the current render's autosave effect.
+      skippedAutosaves.current.set(history.current,{draftLibrary,draftMaterials,draftIdentity})
+      setAncestors([]);setGroupPreview({});setDiagnostics([]);setArrangementDraft(null);setMessage(null)
+      setReferenceDialog(false);setReferenceTarget(null);pickerOrigin.current=null
+      resetCard(newCard(),true)
+    } else {
+      setAncestors(states=>states.filter(state=>!wasRemoved(state)))
+    }
+  }, [removedEntry])
+
+  useEffect(() => {
+    const skipped=skippedAutosaves.current.get(history.current)
+    if (readOnly || (skipped && skipped.draftLibrary===draftLibrary && skipped.draftMaterials===draftMaterials && skipped.draftIdentity===draftIdentity)) return
+    updateWorkspace(data => {
+      const previous = data.drafts.graph, document = history.current
+      if(previous?.document === document && previous?.library === draftLibrary && previous?.materials === draftMaterials && previous?.fileIdentity === draftIdentity) return data
+      const entry={mode,document,library:draftLibrary,materials:draftMaterials,fileIdentity:draftIdentity,references:savedReferences(document)}
+      return {...data,drafts:{...data.drafts,graph:entry,[mode]:entry,[`${mode}:${draftIdentity || '_new'}`]:entry}}
+    })
+  }, [mode, history.current, draftLibrary, draftMaterials, draftIdentity, readOnly])
   const add = (choice,screenPoint) => transact(() => {
     const kind=typeof choice==='string'?choice:choice.kind
     if (!kind || readOnly || count >= maxNodes) return
@@ -441,6 +495,7 @@ function Studio({ mode, active, project, importedEntry }) {
     setSelectedWire(null); setMessage(null)
   }
   const count = entries.length
+  const reserved = hideEmptyWall && entries.some(e=>e.node.id==='empty_wall') ? 1 : 0
   const maxNodes = luaSource ? 1024 : mode === 'form' ? model.formNodes : model.buildingNodes
   const arrangementNode=mode==='building' && current && !selectedGroup && (['PATTERN','STOREY'].includes(current.node.kind) || ['SEGMENT_UNION','SEGMENT_INTERSECTION','SEGMENT_DIFFERENCE','SEGMENT_SYMMETRIC_DIFFERENCE','SEGMENT_ROTATE','SEGMENT_MIRROR','SEGMENT_TRANSFORM'].includes(current.node.kind)) ? current.node : null
   useEffect(()=>{if(arrangementNode?.kind==='STOREY')setPreviewMode('selected')},[arrangementNode?.id,arrangementNode?.kind])
@@ -457,7 +512,39 @@ function Studio({ mode, active, project, importedEntry }) {
   const areaSource=n=>n?.resultType==='AREA'?(n.kind==='RESULT'?(n.resultMode==='VALUE'?n.resultSource:n.id):n.inputs[0]):n?.kind==='AREA'?n.id:null
   const areaTarget=areaSource(previewMode==='selected'?current?.node:cardResult(document))
   const areaPreviewNode=entries.find(entry=>entry.node.id===areaTarget)?.node
-  const exportFile = () => transact(() => downloadJson(writeGraph(mode, freezeLuaSources(document,resolveLuaDraft)), mode))
+  const scriptCard = isProgram(cardResult(document)) || document.graph.nodes.some(isScript)
+  const exportGraphPack = async () => {
+    if(packing)return
+    setPacking(true)
+    try {
+      if(luaSource && importedProject.current?.project.revision!==luaSource.revision) {
+        const [{createLuaEditorProject},{loadLuaProject}] = await Promise.all([
+          import('./lua-project-editor.js'),import('./lua-project-model.js'),
+        ])
+        importedProject.current = createLuaEditorProject(await loadLuaProject(luaSource.projectSlug || query.get('luaProject') || undefined))
+      }
+      const entries = graphPack({document,mode,library,workspace:savedData,project:importedProject.current,resolveDraft:resolveLuaDraft})
+      const bundle = await zipGraphPack(entries)
+      const url = URL.createObjectURL(bundle)
+      const link = window.document.createElement('a')
+      link.href = url
+      link.download = (document.name.replace(/[^\w.-]+/g,'-') || 'projekt') + '.graphpack'
+      link.click()
+      setTimeout(()=>URL.revokeObjectURL(url),1000)
+      setMessage({text:'Graphpaket für CCVisual exportiert.'})
+    } catch (error) {
+      setMessage({error:true,text:error.message})
+    } finally {setPacking(false)}
+  }
+  const exportJson = () => transact(() => downloadJson(writeGraph(mode, freezeLuaSources(document,resolveLuaDraft)), mode))
+  const exportFile = scriptCard ? exportGraphPack : exportJson
+  const addCallable = call => {
+    setShowCallables(false)
+    add({kind:'LUA_ADDON_CALL',name:call.mod ? call.api+'.'+call.method : '',params:structuredClone(call)})
+  }
+  const callables = savedData.mods.flatMap(mod=>mod.callables || [])
+    .filter(call=>[call.api,call.method,call.mod].some(text=>text?.toLowerCase().includes(callableQuery.toLowerCase())))
+
   const copyJson = async () => {
     try {
       const json = JSON.stringify(exportGeometry(document))
@@ -602,6 +689,12 @@ function Studio({ mode, active, project, importedEntry }) {
     return ()=>window.removeEventListener('keydown',handler)
   },[active,keydown])
   return <div className="studio" hidden={!active}>
+    {showCallables && <Modal title="CC-Erweiterung aufrufen" onClose={()=>setShowCallables(false)}>
+      <label>Suchen<input type="search" data-autofocus value={callableQuery} onChange={event=>setCallableQuery(event.target.value)} /></label>
+      <button type="button" onClick={()=>addCallable(genericCall)}>Freien Lua-Aufruf hinzufügen</button>
+      {callables.slice(0,100).map((call,index)=><button type="button" key={call.commit+':'+index}
+        title={call.path+' · '+call.commit} onClick={()=>addCallable(call)}>{call.api}.{call.method} · {call.mod}</button>)}
+    </Modal>}
     {nodeDialog && <NodeDialog mode={mode} onPlace={(kind,point)=>{
       const rect=canvas.current.getBoundingClientRect()
       if(point.x<rect.left || point.x>rect.right || point.y<rect.top || point.y>rect.bottom || readOnly || count>=maxNodes) return false
@@ -671,15 +764,17 @@ function Studio({ mode, active, project, importedEntry }) {
             <IconSelect domain="version" aria-label="Graphversion" value={viewedEntry?.id || ''} onChange={event=>selectVersion(event.target.value)}><option value="">Unversioniert</option>{versions.map(entry=><option key={entry.id} value={entry.id} iconMeta={{version:entry.version || 1}}>v{entry.version || 1}</option>)}</IconSelect>
             {!readOnly && <button type="button" className="save-version" onClick={()=>transact(()=>save())}>Als v{1+Math.max(0,...versions.map(entry=>entry.version || 1))} speichern</button>}
             <button type="button" onClick={()=>setFileDialog(true)}>Bibliothek</button>
-            <button type="button" onClick={exportFile}>Graph-JSON exportieren</button>
+            <button type="button" onClick={exportJson}>Graph-JSON exportieren</button>
+            {scriptCard && <button type="button" disabled={packing} onClick={exportGraphPack}>Graphpaket für CCVisual</button>}
             {isProgram(cardResult(document)) && <button type="button" onClick={()=>transact(()=>downloadLua(document,library,resolveLuaDraft))}>Lua exportieren</button>}
-            <small>{document.graph.nodes.some(n=>n.kind==='GROUP_INPUT')?'Gruppe · ':''}{count} / {maxNodes}{readOnly ? ' · Betrachten' : ''}</small>
+            <small>{document.graph.nodes.some(n=>n.kind==='GROUP_INPUT')?'Gruppe · ':''}{count - reserved} / {maxNodes - reserved}{readOnly ? ' · Betrachten' : ''}</small>
           </div>
           <div className="button-row graph-actions" role="group" aria-label="Graphaktionen">
             <button type="button" aria-label="Rückgängig" title="Rückgängig · Strg+Z" disabled={readOnly || !history.past.length} onClick={()=>travelHistory('undo')}>↶</button>
             <button type="button" aria-label="Wiederholen" title="Wiederholen · Strg+Y" disabled={readOnly || !history.future.length} onClick={()=>travelHistory('redo')}>↷</button>
             <button type="button" className="danger" disabled={!canRemove} onClick={removeSelection} title={`${removeLabel} · Entf`}>{removeLabel}</button>
             <button type="button" disabled={readOnly || count >= maxNodes} onClick={()=>setNodeDialog(true)}>+ Knoten</button>
+            {mode==='building' && !luaSource && <button type="button" disabled={readOnly || count >= maxNodes} onClick={()=>setShowCallables(true)}>CC-Aufruf</button>}
             {luaSource && <LuaNodeSearch key={workspace} nodes={nodes} onChoose={node=>{
               setSelected(node.id);setSelectedIds([node.id]);setSelectedWire(null)
               flow?.setCenter(node.position.x+100,node.position.y+50,{zoom:1,duration:180})
@@ -782,8 +877,12 @@ function App() {
   const { openPanel } = useWorkspace()
   const mode = 'building'
   const projectName = query.get('luaProject')
-  const showLuaProject = projectName === 'cc-mek-scada'
+  const aeroworks = projectName === 'cc-aeroworks'
+  const aeroworksExample = aeroworks && query.get('example')
+  const showLuaProject = isLuaProjectName(projectName)
   const luaGraph = showLuaProject && query.get('luaGraph')
+  const currentProjectLink = '?editor=graph&luaProject='+encodeURIComponent(projectName || '')
+  const aeroworksLink = '?editor=graph&luaProject=cc-aeroworks'
   useEffect(() => {
     const url = new URL(window.location.href)
     url.searchParams.delete('graph')
@@ -793,14 +892,16 @@ function App() {
   return <>
     <header className="page-header">
       <div className="brand-mark" aria-hidden="true">⬡</div>
-      <div className="brand"><a href="../">TEUTONSTUDIO · GraphStudio</a><span>Geometrie und Lua · {model.release}{import.meta.env.VITE_STUDIO_CHANNEL === 'internal' && ' · Entwicklung'}</span><h1>Graph</h1></div>
+      <div className="brand"><a href="../">TEUTONSTUDIO · Graphstudio</a><span>COPYCAT ARCHITECT · {model.release}{import.meta.env.VITE_STUDIO_CHANNEL === 'internal' && ' · Entwicklung'}</span><h1>Graph</h1></div>
 <nav aria-label="Graph"><span>{showLuaProject ? projectName : 'Graph'}</span></nav>
-      {showLuaProject ? <a href={luaGraph?'?editor=graph&luaProject=cc-mek-scada':'?editor=graph'}>{luaGraph?'Zur Lua-Projektübersicht':'Zum Graph-Editor'}</a>
+      {showLuaProject || aeroworks ? <a href={aeroworksExample?aeroworksLink:luaGraph?currentProjectLink:'?editor=graph'}>{aeroworksExample?'Pult-Demos':luaGraph?'Zur Lua-Projektübersicht':'Zum Graph-Editor'}</a>
         : <button type="button" onClick={() => openPanel('materials')}>Meine Bibliotheken</button>}
+      {!aeroworks && <a href={aeroworksLink}>CC-Aeroworks · Deskcomputer und Pult-Demos</a>}
       <a href={wiki}>Zum Wiki ↗</a>
     </header>
-    {showLuaProject
-        ? <Suspense fallback={<p role="status">Lua-Projekt wird geladen …</p>}>{luaGraph?<main><LuaProjectEntry graphId={luaGraph} Studio={Studio}/></main>:<LuaProject projectName={projectName}/>}</Suspense>
+    {aeroworks
+        ? aeroworksExample ? <main><AeroworksExample id={aeroworksExample} Studio={Studio}/></main> : <AeroworksLibrary/>
+        : showLuaProject ? <Suspense fallback={<p role="status">Lua-Projekt wird geladen …</p>}>{luaGraph?<main><LuaProjectEntry projectName={projectName} graphId={luaGraph} Studio={Studio}/></main>:<LuaProject projectName={projectName}/>}</Suspense>
         : <main><Studio mode="building" active /></main>}
   </>
 }

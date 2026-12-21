@@ -3,14 +3,14 @@ import {createLuaEditorProject} from './lua-project-editor.js'
 import {loadLuaProject} from './lua-project-model.js'
 import {importLuaProjectCard} from './studio-graph.js'
 
-export function LuaProjectEntry({graphId,Studio}) {
+export function LuaProjectEntry({projectName,graphId,Studio}) {
   const [project,setProject]=useState(null), [error,setError]=useState('')
   useEffect(()=>{
     let active=true
-    loadLuaProject().then(project=>{if(active)setProject(createLuaEditorProject(project))})
+    loadLuaProject(projectName).then(project=>{if(active)setProject(createLuaEditorProject(project))})
       .catch(error=>{if(active)setError(error.message)})
     return ()=>{active=false}
-  },[])
+  },[projectName])
   const opened=useMemo(()=>{
     if(!project)return null
     try {

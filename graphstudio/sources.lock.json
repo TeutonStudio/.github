@@ -9,7 +9,7 @@
   },
   "ccvisual": {
     "repository": "https://github.com/TeutonStudio/CCVisual.git",
-    "browserAdapter": "planned",
+    "browserAdapter": "shared-card",
     "nativeTests": "available-in-local-checkout"
   }
 }

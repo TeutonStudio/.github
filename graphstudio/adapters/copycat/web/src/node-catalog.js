@@ -1,6 +1,7 @@
 import {isLuaSyntax} from './lua-syntax.js'
 import {isScript,scriptDefinition} from './studio-graph.js'
 export const nodeCategories = [
+  ['aeroworks','CC-Aeroworks','Pulte, Anzeige, Telemetrie und Ereignisse von CC-Aeroworks 1.6.0.'],
   ['script','Skripte und CC:Tweaked','Aktionen, Bedingungen und Schleifen als Skriptwerte zusammensetzen.'],
   ['sources', 'Quellen und Referenzen', 'Grundformen oder gespeicherte Inhalte als Ausgangspunkt verwenden.'],
   ['copycat', 'Copycats bearbeiten', 'Formen kombinieren, voneinander abziehen oder ausrichten.'],
@@ -13,7 +14,7 @@ export const nodeCategories = [
 
 // Shared by the minimap and category markers in the node dialog.
 export const nodeCategoryColors = Object.freeze({
-  script:'#e8b85d', sources:'#4db6ac', copycat:'#66b5ff', segments:'#e8b85d', building:'#c59bff',
+  aeroworks:'#67cbe2', script:'#e8b85d', sources:'#4db6ac', copycat:'#66b5ff', segments:'#e8b85d', building:'#c59bff',
   layouts:'#f38fbd', values:'#8ecf70', landscape:'#c98d62',
 })
 export const nodeCategoryColor = kind => nodeCategoryColors[categoryOfNode(kind)]
@@ -86,6 +87,7 @@ const operations = {
 }
 const calculations = {ADD:'addieren',SUBTRACT:'voneinander abziehen',MULTIPLY:'multiplizieren',DIVIDE:'dividieren',MIN:'auf den kleineren Wert begrenzen',MAX:'auf den größeren Wert begrenzen'}
 export function describeCatalogNode(kind) {
+  if(kind.startsWith('LUA_AERO'))return scriptDefinition({kind}).description || scriptDefinition({kind}).label
   if(kind==='LUA_SIDE')return 'Eine der sechs Seiten des Computers wählen und als Text an Redstone-Knoten anschließen.'
   if(kind==='LUA_IF')return 'Zur Laufzeit den passenden Skriptzweig ausführen. Wenn falsch darf offen bleiben.'
   if(isLuaSyntax({kind}))return 'Lua-Syntax für importierte Modul- und Funktionsgraphen.'
@@ -99,6 +101,7 @@ export function describeCatalogNode(kind) {
   return operations[kind === 'TRANSLATE' ? 'POSITION' : operation] || 'Einen Knoten hinzufügen und seine Eigenschaften im Inspektor einstellen.'
 }
 export function categoryOfNode(kind = '') {
+  if(kind.startsWith('LUA_AERO'))return 'aeroworks'
   if(isScript({kind}))return 'script'
   if(['COPYCAT','INPUT','SAVED','REFERENCE'].includes(kind)) return 'sources'
   if(['GARDEN','PATH'].includes(kind)) return 'landscape'

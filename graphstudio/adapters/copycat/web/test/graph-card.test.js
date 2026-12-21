@@ -7,7 +7,7 @@ import {describeNode,newNode,previewGraph} from '../src/generated/engine.mjs'
 import {editNode,replaceNodes,inspect,writeGraph,readGraph} from '../src/model.js'
 import {saveNodeGroup} from '../src/node-groups.js'
 import {insertSavedReference,groupViews} from '../src/reference-groups.js'
-import {groupVersions,deleteVersions,deletionState} from '../src/version-groups.js'
+import {groupVersions,deleteVersions,deletionState,deleteWholeEntry,draftEntries} from '../src/version-groups.js'
 const fixture=name=>JSON.parse(readFileSync(new URL(`../../examples/${name}.json`,import.meta.url)))
 const library=fixture('library')
 test('one card contains Copycats, integers and positions with a typed result',()=>{
@@ -78,6 +78,42 @@ test('a working draft shares the library row with its fixed versions',()=>{
  assert.equal(standalone.draft,other)
  assert.equal(standalone.versions.length,0)
  assert.equal(groupVersions(versions)[0].defaultEntry,versions[1])
+})
+
+test('whole-entry deletion removes every working alias and ignores references within the removed entry',()=>{
+ const first={id:'a1',documentId:'a',version:1,collection:'graphs'}
+ const second={...first,id:'a2',version:2,references:['a@1']}
+ const draft={mode:'building',fileIdentity:'a',document:{name:'Karte'},references:['a@2']}
+ const other={mode:'form',fileIdentity:'b',document:{name:'Andere Karte'}}
+ const workspace={graphs:[first,second],nodeGroups:[],drafts:{graph:draft,building:draft,'building:a':{...draft},form:other},documentNames:{a:'Karte',b:'Andere Karte'}}
+ const group=groupVersions([...draftEntries(workspace),first,second])[0]
+ const ids=new Set(['a1','a2'])
+ const {remaining}=deleteWholeEntry(workspace,group,ids,true)
+ assert.deepEqual(remaining.graphs,[])
+ assert.deepEqual(remaining.drafts,{form:other})
+ assert.deepEqual(remaining.documentNames,{b:'Andere Karte'})
+ const single=deleteVersions({...workspace,graphs:[first]},'graphs',['a1'])
+ assert.deepEqual(single.drafts,workspace.drafts)
+})
+
+test('the entire entry stays intact when an external draft refers to it or the selection is stale',()=>{
+ const entry={id:'a1',documentId:'a',version:1,collection:'graphs'}
+ const other={mode:'building',fileIdentity:'b',document:{name:'Andere Karte'},references:['a@1']}
+ const workspace={graphs:[entry],nodeGroups:[],drafts:{building:other}}
+ const [group]=groupVersions([entry])
+ assert.throws(()=>deleteWholeEntry(workspace,group,new Set(['a1']),false),/Andere Karte/)
+ assert.throws(()=>deleteWholeEntry(workspace,group,new Set(['a2']),false),/nicht mehr aktuell/)
+ assert.deepEqual(workspace.graphs,[entry])
+ assert.deepEqual(workspace.drafts,{building:other})
+})
+
+test('an anonymous unversioned card can be removed with its aliases',()=>{
+ const draft={mode:'building',document:{id:'untitled',name:'Entwurf'}}
+ const other={...draft,document:{...draft.document,name:'Weiterer Entwurf'}}
+ const workspace={graphs:[],nodeGroups:[],drafts:{graph:draft,'building:_new':structuredClone(draft),other}}
+ const [group]=groupVersions(draftEntries(workspace))
+ const {remaining}=deleteWholeEntry(workspace,group,new Set(),true)
+ assert.deepEqual(remaining.drafts,{other})
 })
 
 

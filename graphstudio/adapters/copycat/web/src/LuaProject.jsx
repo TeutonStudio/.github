@@ -22,7 +22,7 @@ export function LuaProject({projectName}) {
   const [project,setProject]=useState(null), [error,setError]=useState('')
   useEffect(()=>{
     let active=true
-    loadLuaProject().then(project=>{if(active)setProject(project)})
+    loadLuaProject(projectName).then(project=>{if(active)setProject(project)})
       .catch(error=>{if(active)setError(error.message)})
     return ()=>{active=false}
   },[projectName])
@@ -129,10 +129,10 @@ function ProjectGraph({project}) {
             {refLine && <p><a href={projectSourceUrl(project,graph,refLine)} target="_blank" rel="noreferrer">Verweis im Quellcode, Zeile {refLine} ↗</a></p>}
           </>}
           {shown.file && <>
-            <a className="lua-edit-link" href={'?editor=graph&luaProject='+encodeURIComponent(project.name)+'&luaGraph='+encodeURIComponent(shown.id)}>Im Graph-Editor bearbeiten</a>
+            <a className="lua-edit-link" href={'?editor=graph&luaProject='+encodeURIComponent(project.slug || project.name)+'&luaGraph='+encodeURIComponent(shown.id)}>Im Graph-Editor bearbeiten</a>
             <p>{shown.file} · Zeilen {shown.line}–{shown.endLine}</p>
             {shown.kind==='function' && <p>Parameter {shown.params?.join(', ') || 'keine'}</p>}
-            <a href={projectSourceUrl(project,shown)} target="_blank" rel="noreferrer">Original auf GitHub ↗</a>
+            {projectSourceUrl(project,shown) && <a href={projectSourceUrl(project,shown)} target="_blank" rel="noreferrer">Original auf GitHub ↗</a>}
             <pre className="lua-project-source" tabIndex={0} aria-label="Lua-Quelltext">{source}</pre>
           </>}
           {!shown.file && <p>Wähle eine Graphreferenz auf der Karte. Per Doppelklick öffnest du den Zielgraphen.</p>}

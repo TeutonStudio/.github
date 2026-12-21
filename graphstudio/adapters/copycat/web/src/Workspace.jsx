@@ -1,6 +1,6 @@
 import { IconSelect } from './IconSelect.jsx'
 import { DeleteDialog } from './FileDialog.jsx'
-import { groupVersions } from './version-groups.js'
+import { deleteWholeEntry, groupVersions } from './version-groups.js'
 import { dependencies, deleteVersion, mergeVersions, namedWorkspace } from './documents.js'
 import { Modal } from './Modal.jsx'
 import { BlockIcon } from './BlockIcon.jsx'
@@ -19,6 +19,7 @@ export function downloadBackup(data, name = 'graphstudio-sicherung.json') {
 export function Workspace({ children }) {
   const [data, setData] = useState(null), [error, setError] = useState(''), [saved, setSaved] = useState(false), [canSave, setCanSave] = useState(true)
   const [panel, setPanel] = useState(false), [tab, setTab] = useState('materials')
+  const [removedEntry, setRemovedEntry] = useState(null)
   const writeQueue = useRef(Promise.resolve())
   const currentData = useRef(null)
   const revision = useRef(0)
@@ -44,8 +45,13 @@ export function Workspace({ children }) {
   const catalog = useMemo(() => createMaterials(data?.mods, resourceCache), [data?.mods])
   const namedData = useMemo(() => data && namedWorkspace(data), [data])
   const update = callback => {const next=callback(currentData.current);currentData.current=next;setData(next);return next}
+  const removeWholeEntry = (group, versionIds, hasDraft) => {
+    const {remaining,identity,draftFingerprints,versionIds:removedVersionIds} = deleteWholeEntry(currentData.current,group,versionIds,hasDraft)
+    update(() => remaining)
+    setRemovedEntry({identity,draftFingerprints,versionIds:removedVersionIds})
+  }
   if (!data) return <p className="workspace-status">Gespeicherte Bibliotheken werden geladen …</p>
-  return <Context.Provider value={{ data:namedData, update, catalog, openPanel: target => { setTab(target); setPanel(true) } }}>
+  return <Context.Provider value={{ data:namedData, update, removeWholeEntry, removedEntry, catalog, openPanel: target => { setTab(target); setPanel(true) } }}>
     <div inert={panel ? true : undefined}>{children}
     <div className="workspace-status" role="status">{error || (saved ? 'Im Browser gespeichert' : 'Wird im Browser gespeichert …')}
       {error && <button onClick={() => downloadBackup(data)}>Sicherung exportieren</button>}</div>
@@ -148,12 +154,13 @@ function LibraryPanel({ tab, setTab, onClose }) {
       <div className="library-content">
         {tab === 'materials' && <><p>{catalog.ids.length} Blöcke. Texturen für Minecraft 1.21.1: <a href={FAITHFUL} target="_blank" rel="noreferrer">Faithful 64× Java</a> von <a href="https://faithfulpack.net" target="_blank" rel="noreferrer">Faithful Resource Pack</a> · <a href="https://faithfulpack.net/license" target="_blank" rel="noreferrer">Lizenz</a>.</p>
           <p className="hint">Materialien im Inspektor einer Copycat-Gruppe oder Gebäuderolle zuweisen. Ob ein Block als Copycat-Material zulässig ist, prüft das Spiel.</p><MaterialPicker /></>}
-        {tab === 'mods' && <><p>Öffentliches GitHub-Repository verlinken. Blockstates, Modell-Eltern, Texturen und Mod-Metadaten werden gelesen. Mod-Code wird nicht ausgeführt.</p>
+        {tab === 'mods' && <><p>Öffentliches GitHub-Repository verlinken. Blockstates, Texturen, Mod-Metadaten und erkennbare CC-Schnittstellen werden gelesen. Mod-Code wird nicht ausgeführt.</p>
           <form onSubmit={event => { event.preventDefault(); importMod() }}><label>Mod-Repository<input type="url" required placeholder="https://github.com/Autor/Mod" value={url} onChange={event => setUrl(event.target.value)} /></label>
             <label>Zweig, Tag oder Commit<input placeholder="Standardzweig" value={ref} onChange={event => setRef(event.target.value)} /></label>
             <label>Ressourcenordner (optional)<input placeholder="z. B. common/src/main/resources" value={root} onChange={event => setRoot(event.target.value)} /></label>
             <button className="primary" disabled={busy}>{busy ? 'Repository wird gelesen …' : 'Mod verlinken'}</button></form>
-          {data.mods.map(mod => <article className="saved-entry" key={mod.repo}><strong><a href={mod.url} target="_blank" rel="noreferrer">{mod.repo}</a></strong><small>{mod.ref} · {mod.commit.slice(0, 8)} · {Object.keys(mod.blocks).length} Blöcke · Lizenz: {mod.license}</small>
+          {data.mods.map(mod => <article className="saved-entry" key={mod.repo}><strong><a href={mod.url} target="_blank" rel="noreferrer">{mod.repo}</a></strong><small>{mod.ref} · {mod.commit.slice(0, 8)} · {Object.keys(mod.blocks).length} Blöcke · {mod.callables?.length || 0} CC-Aufrufe · Lizenz: {mod.license}</small>
+            {mod.ccError && <p className="error" role="status">{mod.ccError}</p>}
             {mod.dependencies.map((dependency, index) => <p key={index} className={dependency.required && !linkedIds.has(dependency.id) ? 'error' : 'hint'}>{dependency.id} {dependency.version} · {dependency.required ? 'erforderlich' : 'optional'}{!linkedIds.has(dependency.id) && dependency.required ? ' · Repository noch verlinken' : ''}</p>)}
             <div className="button-row"><button disabled={busy} onClick={() => importMod(mod)}>Aktualisieren</button><button onClick={() => update(data => ({ ...data, mods: data.mods.filter(item => item.repo !== mod.repo) }))}>Verknüpfung entfernen</button></div>
           </article>)}<p className="hint">Eigene Java-Modell-Loader und erst beim Bauen erzeugte Dateien sind ohne veröffentlichte Ressourcen nicht darstellbar. Fehlende Abhängigkeiten als weiteres Repository verlinken.</p></>}

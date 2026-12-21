@@ -1,6 +1,11 @@
 import { editorContract } from './studio-engine.mjs'
 export const portStyles = {...editorContract().portStyles,SCRIPT:{name:'Skript',symbol:'◇',color:'#e8b85d'},PROGRAM:{name:'Lua-Programm',symbol:'◆',color:'#e8b85d'},NUMBER:{name:'Dezimalzahl',symbol:'#',color:'#8ecf70'},STRING:{name:'Text',symbol:'T',color:'#66b5ff'},VALUE:{name:'Unbestimmt',symbol:'?',color:'#a2abb1'}}
 Object.assign(portStyles,{
+  HANDLE:{name:'Geräte-Handle',symbol:'↪',color:'#69c6ac'},
+  TABLE:{name:'Lua-Tabelle',symbol:'{}',color:'#8cc8ef'},
+  NIL:{name:'nil',symbol:'∅',color:'#a9c5d0'},
+  ANY:{name:'Lua-Wert',symbol:'?',color:'#a9c5d0'},
+  CALL_RESULT:{name:'Aufruf',symbol:'◇',color:'#e8b85d'},
   LUA_CHUNK:{name:'Lua-Datei',symbol:'▣',color:'#d2a3ed'},
   LUA_BLOCK:{name:'Lua-Block',symbol:'▤',color:'#e4b46e'},
   LUA_STATEMENT:{name:'Lua-Anweisung',symbol:'◇',color:'#e4b46e'},
@@ -11,6 +16,8 @@ Object.assign(portStyles,{
 })
 export function semanticType(raw = '') {
   if(!raw || raw==='VALUE')return 'VALUE'
+  if(raw.startsWith('RESULT_OF:'))return 'CALL_RESULT'
+  if(raw.includes('|'))return 'ANY'
   if (Object.hasOwn(portStyles,raw)) return raw
   if(raw==='BOOLEAN'||raw==='ROOF_TEMPLATE')return raw
   if(raw==='VALUE')return 'VALUE'

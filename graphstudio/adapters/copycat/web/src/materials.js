@@ -1,3 +1,4 @@
+import {readCcCatalog} from './cc-catalog.js'
 import vanilla from './data/minecraft-materials.json' with { type: 'json' }
 
 export const FAITHFUL = 'https://github.com/Faithful-Resource-Pack/Faithful-64x-Java/tree/1.21.1'
@@ -98,7 +99,8 @@ export async function importRepository(url, ref = '', root = '') {
   const commit = (await request(`https://api.github.com/repos/${repo}/commits/${encodeURIComponent(branch)}`)).sha
   const tree = await request(`https://api.github.com/repos/${repo}/git/trees/${commit}?recursive=1`)
   if (tree.truncated) throw new Error('GitHub liefert diesen Ressourcenbaum unvollständig. Bitte ein kleineres Ressourcen-Repository verlinken.')
-  const files = tree.tree.filter(item => item.type === 'blob' && item.mode !== '120000' && (!root || item.path.startsWith(root.replace(/\/$/, '') + '/')))
+  const sourceFiles = tree.tree.filter(item => item.type === 'blob' && item.mode !== '120000')
+  const files = sourceFiles.filter(item => !root || item.path.startsWith(root.replace(/\/$/, '') + '/'))
   const blocks = {}, models = {}, textures = {}
   for (const file of files) {
     const match = /(?:^|\/)assets\/([a-z0-9_.-]+)\/(blockstates|models|textures)\/(.+)\.(json|png)$/.exec(file.path)
@@ -107,10 +109,19 @@ export async function importRepository(url, ref = '', root = '') {
     const target = match[2] === 'blockstates' ? blocks : match[2] === 'models' ? models : textures
     target[id] ??= rawUrl(repo, commit, file.path)
   }
-  if (!Object.keys(blocks).length && !Object.keys(models).length && !Object.keys(textures).length) throw new Error('Keine assets/<modid>/blockstates, models oder textures gefunden. Generierte Ressourcen müssen im Repository vorhanden sein.')
   const manifests = files.filter(file => /(?:^|\/)(fabric\.mod\.json|(?:neo)?forge\.mods\.toml|mods\.toml)$/.test(file.path)).slice(0, 16)
   const metadata = await Promise.all(manifests.map(async file => parseManifest(file.path, await request(rawUrl(repo, commit, file.path), false))))
-  return { repo, ref: branch, commit, root, url: `https://github.com/${repo}`, license: meta.license?.name || 'Im Repository prüfen',
+  const specifiedId = metadata.flatMap(data=>data.ids).find(id=>/^[a-z0-9_][a-z0-9_.-]*$/.test(id))
+  const properties = sourceFiles.find(file=>file.path === 'gradle.properties')
+  const propertyId = !specifiedId && properties && (await request(rawUrl(repo,commit,properties.path),false).catch(()=>''))?.match(/^mod_id\s*=\s*([a-z0-9_.-]+)\s*$/m)?.[1]
+  const mod = specifiedId || propertyId || repo.split('/').at(-1).toLowerCase().replace(/[^a-z0-9_.-]/g,'_')
+  let callables = [], ccError = null
+  try { callables = await readCcCatalog(sourceFiles, path=>request(rawUrl(repo,commit,path),false),mod,commit) }
+  catch (error) { ccError = error.message }
+  if (![blocks,models,textures].some(values=>Object.keys(values).length) && !callables.length && !metadata.length) {
+    throw new Error(ccError || 'Keine Mod-Ressourcen, Metadaten oder CC-Schnittstellen gefunden.')
+  }
+  return { callables, ccError, repo, ref: branch, commit, root, url: `https://github.com/${repo}`, license: meta.license?.name || 'Im Repository prüfen',
     ids: [...new Set(metadata.flatMap(data => data.ids))], dependencies: metadata.flatMap(data => data.dependencies), blocks, models, textures }
 }
 

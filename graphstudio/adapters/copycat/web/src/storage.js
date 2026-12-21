@@ -1,3 +1,4 @@
+import {checkCallable} from './cc-catalog.js'
 import { migrateEntry } from './documents.js'
 import {importScript,validateStudio,isStudio} from './studio-graph.js'
 const DB = 'copycat-architect-graphstudio'
@@ -51,6 +52,11 @@ export function validateWorkspace(value) {
     value.mods.some(entry => !/^[\w.-]+\/[\w.-]+$/.test(entry.repo) || !/^[a-f0-9]{40}$/.test(entry.commit) || !entry.blocks || !entry.models || !entry.textures || !Array.isArray(entry.ids) || !Array.isArray(entry.dependencies))) throw new Error('Die Sicherung enthält unvollständige Einträge.')
   for (const mod of value.mods) for (const values of [mod.blocks, mod.models, mod.textures]) for (const url of Object.values(values)) {
     if (typeof url !== 'string' || !url.startsWith(`https://raw.githubusercontent.com/${mod.repo}/${mod.commit}/`)) throw new Error('Die Sicherung enthält ungültige Ressourcen-Adressen.')
+  }
+  for (const mod of value.mods) {
+    if (mod.callables === undefined) continue
+    if (!Array.isArray(mod.callables) || mod.callables.length > 512) throw new Error('Ungültiger CC-Knotenkatalog.')
+    mod.callables.forEach(checkCallable)
   }
   if (value.documentNames !== undefined && (!value.documentNames || typeof value.documentNames !== 'object' || Array.isArray(value.documentNames)
     || Object.values(value.documentNames).some(name => typeof name !== 'string' || !name.trim() || name.length > 64 || /[\x00-\x1f]/.test(name)))) throw new Error('Ungültige gemeinsame Graphnamen in der Sicherung.')

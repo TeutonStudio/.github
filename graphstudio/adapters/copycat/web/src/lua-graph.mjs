@@ -1,4 +1,7 @@
-// Declarative Lua graph, schema 1. No user-authored execution edges.
+import {checkCallable,genericCall} from './cc-catalog.js'
+import {aeroDefinitions,aeroCall,aeroProjection,aeroHandler,aeroEventValue} from './aeroworks-catalog.mjs'
+
+// Declarative Lua graph, schema 1.
 const input = (id, type, label=id, value) => ({id,type,label,value})
 const def = (label, output, ports=[], extra={}) => ({label,output,ports,...extra})
 const number = (id,label,value=0) => input(id,'NUMBER',label,value)
@@ -37,10 +40,12 @@ export const catalog = Object.freeze({
   INT:def('Ganzzahl','INT',[],{literal:true,value:0,stable:true}),
   COUNT:def('Anzahl','COUNT',[],{literal:true,value:0,stable:true}),
   NUMBER:def('Dezimalzahl','NUMBER',[],{literal:true,value:0,stable:true}),
+  NIL:def('Kein Wert (nil)','NIL',[],{literal:true,value:null,stable:true}),
   STRING:def('Text','STRING',[],{literal:true,value:'',stable:true}),
   SIDE:def('Seite','STRING',[],{literal:true,value:'left',stable:true}),
   BOOLEAN:def('Boolean','BOOLEAN',[],{literal:true,value:false,stable:true}),
   POSITION:def('Position (hB)','POSITION',[input('x','INT','X',0),input('y','INT','Y',0),input('z','INT','Z',0)],{stable:true}),
+  AS_NUMBER:def('Als Zahl lesen','NUMBER',[input('value','ANY','Wert')]),
   ARG_NUMBER:def('Programmargument (Zahl)','NUMBER',[input('index','COUNT','Index',1)],{stable:true}),
   ADD:binary('Addition','+'), SUBTRACT:binary('Subtraktion','-'), MULTIPLY:binary('Multiplikation','*'), DIVIDE:binary('Division','/'),
   LESS:binary('Kleiner als','<','BOOLEAN'), GREATER:binary('Größer als','>','BOOLEAN'), EQUAL:binary('Gleich','==','BOOLEAN'),
@@ -68,11 +73,28 @@ export const catalog = Object.freeze({
   TURTLE_SELECT:call('Turtle Slot wählen','turtle.select',[input('slot','INT','Slot',1)]),
   TURTLE_DETECT:call('Turtle Block erkennen','turtle.detect',[],'BOOLEAN'),
   OS_ID:call('Computer-ID','os.getComputerID',[],'NUMBER'),
+  ADDON_CALL:def('CC-Erweiterung aufrufen','SCRIPT'),
+  ...aeroDefinitions,
   OS_CLOCK:call('Computerlaufzeit','os.clock',[],'NUMBER'),
 })
-export const compatible=(from,to)=>from===to || (to==='VALUE' && ['NUMBER','INT','COUNT','STRING','BOOLEAN','POSITION'].includes(from)) || (to==='NUMBER' && ['INT','COUNT'].includes(from)) || (to==='INT' && from==='COUNT')
+export function compatible(from,to,sourceKind) {
+  if(!from || !to)return false
+  if(to.startsWith('RESULT_OF:'))return sourceKind===to.slice('RESULT_OF:'.length)
+  if(from==='SCRIPT'||to==='SCRIPT'||from==='PROGRAM'||to==='PROGRAM')return from===to
+  if(from.includes('|'))return from.split('|').filter(type=>type!=='NIL' || to.includes('NIL')).every(type=>compatible(type,to,sourceKind))
+  if(to.includes('|'))return to.split('|').some(type=>compatible(from,type,sourceKind))
+  return to==='ANY'||from==='ANY'||from===to||to==='VALUE'&&['NUMBER','INT','COUNT','STRING','BOOLEAN','POSITION','HANDLE','TABLE','NIL'].includes(from)||to==='NUMBER'&&['INT','COUNT'].includes(from)||to==='INT'&&from==='COUNT'
+}
+export function definitionFor(node) {
+  if(node.kind!=='ADDON_CALL')return catalog[node.kind]
+  const call=checkCallable(node.params?.receiver ? node.params : genericCall)
+  const socket=arg=>input(arg.id,arg.type,arg.name,arg.value)
+  return def((call.api ? call.api+'.' : '')+call.method,call.output,
+    [...(['peripheral','nickname'].includes(call.receiver)?[string('address',call.receiver==='nickname'?'Spitzname':'Peripheral-Adresse','')]:[]),
+     ...call.arguments.map((arg,index)=>socket({...arg,id:'arg_'+index}))])
+}
 export const portsFor=node=>{
-  const d=catalog[node.kind]
+  const d=definitionFor(node)
   if(!d)throw new Error('Unbekannter Knoten: '+node.kind)
   if(node.kind==='IF' && node.params?.twoConditions===true)return fourWayPorts
   if(d.variadic){
@@ -84,7 +106,7 @@ export const portsFor=node=>{
 const fail=message=>{throw new Error(message)}
 const literalValue = node => node.kind==='SIDE' ? redstoneSide(node.params.value) : node.params.value
 export function validateGraph(g,{draft=false}={}){
-  if(g?.format!=='graphstudio.declarative-lua'||g.schema!==1||typeof g.id!=='string'||!g.id||typeof g.name!=='string'||g.name.length>120||!Array.isArray(g.nodes)||g.nodes.length>1024||!Array.isArray(g.edges)||g.edges.length>4096)fail('Ungültiger Skriptgraph')
+  if(g?.format!=='graphstudio.declarative-lua'||![1,2].includes(g.schema)||typeof g.id!=='string'||!g.id||typeof g.name!=='string'||g.name.length>120||!Array.isArray(g.nodes)||g.nodes.length>1024||!Array.isArray(g.edges)||g.edges.length>4096)fail('Ungültiger Skriptgraph')
   const nodes=new Map()
   for(const n of g.nodes){
     if(typeof n.id!=='string'||!n.id||nodes.has(n.id)||!Object.hasOwn(catalog,n.kind)||!Number.isFinite(n.x)||!Number.isFinite(n.y)||!n.params||typeof n.params!=='object'||Array.isArray(n.params))fail('Ungültiger Knoten')
@@ -94,7 +116,7 @@ export function validateGraph(g,{draft=false}={}){
   const byTarget=new Map(), incoming=new Map()
   for(const e of g.edges){
     const from=nodes.get(e.from),to=nodes.get(e.to),p=to&&portsFor(to).find(p=>p.id===e.port)
-    if(!from||!p||!compatible(catalog[from.kind].output,p.type))fail('Inkompatible Verbindung')
+    if(!from||!p||!compatible(definitionFor(from).output,p.type,from.kind))fail('Inkompatible Verbindung')
     const key=e.to+':'+e.port
     if(byTarget.has(key))fail('Nur eine Quelle je Eingang')
     byTarget.set(key,e.from)
@@ -104,7 +126,7 @@ export function validateGraph(g,{draft=false}={}){
   const done=new Set(),active=new Set()
   const visit=id=>{if(active.has(id))fail('Zyklus im Graph; Schleifenknoten verwenden');if(done.has(id))return;active.add(id);for(const dep of incoming.get(id)||[])visit(dep);active.delete(id);done.add(id)}
   for(const id of nodes.keys())visit(id)
-  if(!draft)for(const n of g.nodes){const d=catalog[n.kind];if(d.literal)literal(literalValue(n),d.output)}
+  if(!draft)for(const n of g.nodes){const d=definitionFor(n);if(d.literal)literal(literalValue(n),d.output)}
   return {nodes,byTarget,root:g.nodes.find(n=>n.kind==='RESULT')}
 }
 function quote(s){
@@ -112,6 +134,19 @@ function quote(s){
   return '"'+s.replace(/["\\\x00-\x1f\x7f]/g,c=>c==='"'?'\\"':c==='\\'?'\\\\':'\\'+String(c.charCodeAt(0)).padStart(3,'0'))+'"'
 }
 function literal(v,type){
+  if(v==null && (type==='ANY'||type.split('|').includes('NIL')))return 'nil'
+  if(type.includes('|')){
+    const candidate=typeof v==='string'?'STRING':typeof v==='boolean'?'BOOLEAN':Array.isArray(v)||v&&typeof v==='object'?'TABLE':Number.isInteger(v)?'INT':'NUMBER'
+    if(!compatible(candidate,type))fail('Lua-Wert für '+type+' erwartet')
+    return literal(v,candidate)
+  }
+  if(type==='TABLE'||(type==='ANY' && typeof v==='object' && v!==null)){
+    if(Array.isArray(v))return '{'+v.map(item=>literal(item,'ANY')).join(', ')+'}'
+    if(v && typeof v==='object')return '{'+Object.entries(v).map(([key,item])=>'['+quote(key)+']='+literal(item,'ANY')).join(', ')+'}'
+    fail('Lua-Tabelle erwartet')
+  }
+  if(type==='ANY' && v==null || type==='NIL')return 'nil'
+  if(type==='ANY')type='VALUE'
   if(type==='VALUE')type=typeof v==='string'?'STRING':typeof v==='boolean'?'BOOLEAN':'NUMBER'
   if(type==='STRING')return quote(v)
   if(type==='BOOLEAN'){if(typeof v!=='boolean')fail('Boolean erwartet');return String(v)}
@@ -127,17 +162,17 @@ export function compile(g){
   const charge=()=>{if(++budget>20000)fail('Kompilierungsbudget überschritten')}
   const source=(n,id)=>byTarget.get(n.id+':'+id)
   const emit=(ctx,text)=>lines.push('    '.repeat(ctx.depth)+text)
-  const child=ctx=>({depth:ctx.depth+1,cache:new Map(ctx.cache)})
+  const child=ctx=>({...ctx,depth:ctx.depth+1,cache:new Map(ctx.cache),results:new Map(ctx.results)})
   const isStable=id=>{
     if(stableMemo.has(id))return stableMemo.get(id)
-    const n=nodes.get(id),d=catalog[n.kind]
+    const n=nodes.get(id),d=definitionFor(n)
     const ok=!!d.stable&&portsFor(n).every(p=>!source(n,p.id)||isStable(source(n,p.id)))
     stableMemo.set(id,ok);return ok
   }
   const expression=(id,ctx,inline=false)=>{
     charge()
     if(!inline&&ctx.cache.has(id))return ctx.cache.get(id)
-    const n=nodes.get(id),d=catalog[n.kind]
+    const n=nodes.get(id),d=definitionFor(n)
     if(!d||!compatible(d.output,'VALUE'))fail('Wert erwartet')
     if(d.literal)return literal(literalValue(n),d.output)
     const val=(p,forceInline=false)=>arg(n,p,ctx,inline||forceInline)
@@ -150,6 +185,21 @@ export function compile(g){
     }else if(n.kind==='NOT')code='(not '+val('value')+')'
     else if(n.kind==='ARG_NUMBER')code='tonumber(arg['+val('index')+'])'
     else if(n.kind==='POSITION')code='({x='+val('x')+', y='+val('y')+', z='+val('z')+'})'
+    else if(n.kind==='ADDON_CALL')code=addon(n,ctx,inline)
+    else if(aeroCall(n.kind))code='('+apiCall(n,ctx,inline)+')'
+    else if(aeroProjection(n.kind)){
+      const projection=aeroProjection(n.kind)
+      const binding=ctx.results.get(source(n,'call'))
+      if(!binding)fail('Den Aufruf vor seiner Rückgabe in der Sequenz ausführen: '+d.label)
+      code=binding[projection.index]
+    }
+    else if(n.kind==='AS_NUMBER')code='assert(tonumber('+val('value')+'), "Numerischer Pulteingang erwartet")'
+    else if(n.kind==='TABLE_GET')code='('+val('table')+')['+val('key')+']'
+    else if(n.kind==='AERO_FIRST_DESK')code='(function(desks) local key = nil; for id in pairs(desks) do if key == nil or id < key then key = id end end; return assert(desks[key], "No CC-Aeroworks desk found") end)('+val('desks')+')'
+    else if(n.kind===aeroEventValue){
+      if(!ctx.handler)fail('Display-Ereignis nur im gebundenen Handler verfügbar')
+      code='_gs_event'
+    }
     else if(d.method)code=d.method+'('+values().join(', ')+')'
     else fail('Nicht unterstützter Ausdruck')
     // Lazy placement at first use in this lexical block. Never cache mutable
@@ -165,10 +215,36 @@ export function compile(g){
     const fallback=Object.hasOwn(n.params,id)?n.params[id]:p.value
     // Both text producers (Text and Seite) are literals. Normalize only
     // Redstone arguments, so ordinary text can still contain German words.
-    if(id==='side' && catalog[n.kind].method?.startsWith('redstone.')) {
+    if(id==='side' && catalog[n.kind]?.method?.startsWith('redstone.')) {
       return quote(redstoneSide(s ? literalValue(nodes.get(s)) : fallback))
     }
     return s?expression(s,ctx,inline):literal(fallback,p.type)
+  }
+  const addon=(node,ctx,inline=false)=>{
+    const call=checkCallable(node.params)
+    const arguments_=portsFor(node).filter(port=>port.id!=='address').map(port=>arg(node,port.id,ctx,inline))
+    const method=quote(call.method)
+    if(call.receiver==='global')return call.api+'['+method+']('+arguments_.join(', ')+')'
+    if(call.receiver==='module')return 'require('+quote(call.api)+')['+method+']('+arguments_.join(', ')+')'
+    const address=arg(node,'address',ctx,inline)
+    const target=call.receiver==='nickname' ? 'require("ccvisual.peripherals").resolveNickname('+address+')' : address
+    return 'peripheral.call('+[target,method,...arguments_].join(', ')+')'
+  }
+  const apiCall=(node,ctx,inline=false)=>{
+    const call=aeroCall(node.kind)
+    if(call.receiver==='event')return 'select(2, os.pullEvent('+quote(call.method)+'))'
+    const arguments_=call.arguments.map((parameter,index)=>{
+      const port='arg_'+index
+      return parameter.optional && !source(node,port) && node.params[port]==null ? null : arg(node,port,ctx,inline)
+    })
+    while(arguments_.length && arguments_.at(-1)===null)arguments_.pop()
+    const values=arguments_.map(value=>value??'nil').join(', ')
+    const method=quote(call.method)
+    if(call.receiver==='peripheral')return 'peripheral.call('+[arg(node,'address',ctx,inline),method,...arguments_.map(value=>value??'nil')].join(', ')+')'
+    if(call.receiver==='handle')return '(assert('+arg(node,'handle',ctx,inline)+', "CC-Aeroworks handle missing"))['+method+']('+values+')'
+    if(call.global && node.params.global===true)return '_G['+quote(call.global)+']['+method+']('+values+')'
+    if(call.receiver==='global')return '_G['+quote(call.api)+']['+method+']('+values+')'
+    return 'require('+quote(call.api)+')['+method+']('+values+')'
   }
   const runInput=(n,id,ctx,optional=false)=>{
     const s=source(n,id)
@@ -203,9 +279,33 @@ export function compile(g){
   }
   const run=(id,ctx)=>{
     charge()
-    const n=nodes.get(id),d=catalog[n.kind]
+    const n=nodes.get(id),d=definitionFor(n)
     if(d.output!=='SCRIPT')fail('Skript erwartet')
+    const api=aeroCall(n.kind)
+    if(api){
+      const code=apiCall(n,ctx)
+      const names=api.returns.map(()=> '_gs'+(++serial))
+      if(names.length){
+        emit(ctx,'local '+names.join(', ')+' = '+code)
+        ctx.results.set(id,names)
+      }else emit(ctx,'do '+code+' end')
+      return
+    }
     switch(n.kind){
+      case aeroHandler:{
+        if(n.id!==source(root,'body'))fail('Display-Handler direkt mit dem Programm verbinden')
+        const callbacks=portsFor(n).filter(port=>source(n,port.id))
+        if(!callbacks.length)fail('Mindestens einen Display-Callback verbinden')
+        emit(ctx,'return {')
+        for(const port of callbacks){
+          const scope={...child(ctx),handler:true}
+          emit(scope,port.id+' = function(_gs_event)')
+          runInput(n,port.id,child(scope))
+          emit(scope,'end,')
+        }
+        emit(ctx,'}')
+        break
+      }
       case 'SEQUENCE':for(const p of portsFor(n))runInput(n,p.id,ctx);break
       case 'IF':{
         if(n.params.twoConditions===true){runFourWay(n,ctx);break}
@@ -222,15 +322,16 @@ export function compile(g){
         emit(ctx,'for _gsi'+(++serial)+' = 1, '+arg(n,'count',ctx)+' do')
         runInput(n,'body',child(ctx));emit(ctx,'end');break
       }
+      case 'ADDON_CALL':emit(ctx,addon(n,ctx));break
       default:if(!d.method)fail('Unbekannte Aktion');emit(ctx,d.method+'('+portsFor(n).map(p=>arg(n,p.id,ctx)).join(', ')+')')
     }
   }
-  runInput(root,'body',{depth:0,cache:new Map()})
+  runInput(root,'body',{depth:0,cache:new Map(),results:new Map()})
   return lines.join('\n')+'\n'
 }
 export function newNode(kind,x=0,y=0,id=crypto.randomUUID()){
   const d=catalog[kind];if(!d)fail('Unbekannter Knotentyp')
-  return {id,kind,x,y,params:d.literal?{value:d.value}:{},...(d.variadic?{slots:['a','b']}: {})}
+  return {id,kind,x,y,params:d.literal?{value:d.value}:kind==='ADDON_CALL'?structuredClone(genericCall):{},...(d.variadic?{slots:['a','b']}: {})}
 }
 export function newGraph(){
   const p=newNode('PRINT',40,100), r=newNode('RESULT',400,100)
