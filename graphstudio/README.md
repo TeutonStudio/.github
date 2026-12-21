@@ -35,6 +35,10 @@ Bestehende Form-/Gebäudekarten öffnen weiterhin über die 0.6.5-Konverter. Alp
 
 ### CC-Aeroworks und Pult-Demos
 
+Unter **CC-Aeroworks → Deskcomputer und Pult-Demos** die Nummer der freien Anzeige und eine Zahl eingeben. **Zahl als Graph öffnen** erzeugt ein bearbeitbares Programm. **Touch-Graph öffnen** wartet in einer Schleife auf Berührungen und zeigt die angetippte Spalte an. Dafür einen Advanced-Computer und ein Advanced-Display verwenden.
+
+Der Knoten `peripherals.getDisplayTarget` setzt den erweiterten CC-Aeroworks-Build voraus. Er liefert Pult und Socket zusammen, zählt ab 1 in der Reihenfolge der stationären Pultreihe und überspringt gebundene Anzeigen. Den Aufruf in der Sequenz vor dem Schreibschritt einfügen. **Graph-JSON exportieren** speichert die Karte zur weiteren Bearbeitung. Das Programm über **Lua exportieren** oder **Graphpaket für CCVisual** auf den Pultcomputer übertragen. Die Touch-Schleife lässt sich mit Strg+T beenden.
+
 Die gemeinsame Knotenpalette enthält **CC-Aeroworks** mit dem öffentlichen Lua-Vertrag von Version 1.6.0. Aktionen mit Rückgabe in die Sequenz aufnehmen und danach den zugehörigen Rückgabeknoten verbinden. Diese Verbindung übernimmt den bereits erzeugten Wert. Optionen für optionale Argumente und direkte Handles stehen am jeweiligen Knoten.
 
 **CC-Aeroworks → Pult-Demos** öffnet die 13 bearbeitbaren Originalprogramme und die typisierten Beispiele. Die Bibliothek zeigt, ob ein Programm auf einem verkabelten oder eingebetteten Computer läuft oder als Display-Handler gebunden werden soll. **Lua exportieren** erzeugt die Datei für CraftOS. **Export …** erzeugt den Graphpack für CCVisual. Ein Display-Handler wird im Pult einem Display zugewiesen.
@@ -53,7 +57,7 @@ Native Referenzen liefern ihre eingebetteten `graphDefinitions`. Neue gemischte 
 
 ## Prüfgrenze
 
-Der Browser erzeugt Lua. CC:Tweaked führt es im Spiel aus. Die aktuelle CCVisual-Implementierung übernimmt die Graphpakete und veröffentlicht den gespeicherten Stand zur Ausführung. Bestehende native Graphreferenzen behalten ihre geprüften Schnittstellen; gemischte Referenzen werden als versionierte, eingefrorene Gruppen eingebettet. Eine Veröffentlichung oder ein Produktivwechsel erfolgt durch diese lokale Reparatur nicht.
+Der Browser erzeugt Lua. CC:Tweaked führt es im Spiel aus. Die aktuelle CCVisual-Implementierung übernimmt die Graphpakete und veröffentlicht den gespeicherten Stand zur Ausführung. Bestehende native Graphreferenzen behalten ihre geprüften Schnittstellen; gemischte Referenzen werden als versionierte, eingefrorene Gruppen eingebettet.
 
 ## cc-mek-scada als Graphprojekt betrachten
 
@@ -70,3 +74,15 @@ Der Checkout muss den festgelegten Commit enthalten. Die Projektdatei landet unt
 Im normalen Editor sind Zuweisungen, Aufrufe, Schleifen, Bedingungen und ihre Ausdrücke als Lua-Syntaxknoten verbunden. Große Ausdrücke und Funktionsdefinitionen öffnen sich als Teilgraphen. **Lua-Knoten suchen** wählt einen Knoten aus und zentriert die Karte. Im Inspektor lassen sich etwa Literale und Operatoren bearbeiten, Anweisungen umordnen und Eingänge neu verbinden. Die Lua-Felder übernehmen Änderungen beim Verlassen des Felds oder mit Strg+Enter.
 
 **Lua exportieren** schreibt den ausgewählten Modul- oder Funktionsgraphen. Moduldateien übernehmen geänderte eingebettete Funktionsdefinitionen aus ihren Arbeitsständen. Aufrufe und Modulimporte behalten die Lua-Syntax für den ursprünglichen Pfad. Beim Versionsspeichern und Graph-JSON-Export wird der eingebundene Quelltext festgehalten. Der Lua-Export wird geparst. Ausführung im Minecraft- oder ComputerCraft-Emulator ist ein separater Schritt.
+
+## Tankliste auf dem Touchdisplay
+
+[CC-Aeroworks → Tankliste mit Live-Füllstand](https://teutonstudio.github.io/.github/copycat/?editor=graph&luaProject=cc-aeroworks&example=tankliste) öffnet den editierbaren Display-Handler. Die vier Knoten **Touchliste steuern**, **Speicher auslesen**, **Tankfüllstand berechnen** und **Speicherliste anzeigen** bilden eine gemeinsame Kette für Tipp, Wischen und `onRefresh`. Am ersten Knoten lässt sich das Intervall von 1 bis 60 Sekunden einstellen. Den Füllstandsknoten kann man für eine reine Mengenliste überbrücken.
+
+Der Export benötigt den erweiterten CC-Aeroworks-Build mit diesen vier `touchdisplay`-Funktionen. In CCVisual das Graphpaket veröffentlichen, das erzeugte Lua auf den Advanced-Pultcomputer kopieren und am Display unter **Display-Steuerung** auswählen.
+
+## Schrift, SVG und Tankmonitor
+
+[Schrift mit automatischer Größe](https://teutonstudio.github.io/.github/copycat/?editor=graph&luaProject=cc-aeroworks&example=schrift) passt die Schrift an die aktuelle Pixelzahl an. Im Knoten **Schrift anzeigen** den Text ändern und den Bereich in Prozent angeben. **SVG anzeigen** skaliert einfarbige Symbole proportional. **SVG in Pixel umwandeln** liefert das Raster für eigene Zeichenabläufe. Das unterstützte SVG-Profil und ein Testsymbol stehen bei den [Display-Beispielen](https://github.com/TeutonStudio/CC-Aeroworks/tree/master/examples/graphstudio/panel).
+
+Der [Tankmonitor](https://teutonstudio.github.io/.github/copycat/?editor=graph&luaProject=cc-aeroworks&example=tankmonitor) zeigt Füllstand, Alarm, Durchfluss und Restlaufzeit. **WEITER** wechselt zwischen Übersicht und Verlauf. Für die neuen Knoten ist der [aktualisierte CC-Aeroworks-Quellstand](https://github.com/TeutonStudio/CC-Aeroworks/commit/dae88933ab0df14ef9f49ea79a29e447692c53d3) erforderlich. Die ursprüngliche Mod-JAR v1.6.0 enthält diese Funktionen noch nicht.

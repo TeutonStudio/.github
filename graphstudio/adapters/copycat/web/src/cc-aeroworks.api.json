@@ -1890,6 +1890,55 @@
       "effect": false
     },
     {
+      "id": "peripherals.getDisplayTarget",
+      "context": "peripherals",
+      "method": "getDisplayTarget",
+      "arguments": [
+        {
+          "name": "index",
+          "type": "integer",
+          "optional": true
+        }
+      ],
+      "returns": [
+        {
+          "name": "desk",
+          "type": "DeskHandle"
+        },
+        {
+          "name": "socket",
+          "type": "integer"
+        }
+      ],
+      "effect": false
+    },
+    {
+      "id": "peripherals.getSvgPixels",
+      "context": "peripherals",
+      "method": "getSvgPixels",
+      "arguments": [
+        {
+          "name": "svg",
+          "type": "string"
+        },
+        {
+          "name": "width",
+          "type": "integer"
+        },
+        {
+          "name": "height",
+          "type": "integer"
+        }
+      ],
+      "returns": [
+        {
+          "name": "result",
+          "type": "table"
+        }
+      ],
+      "effect": false
+    },
+    {
       "id": "peripherals.getTree",
       "context": "peripherals",
       "method": "getTree",
@@ -3448,6 +3497,434 @@
           "type": "integer"
         }
       ],
+      "effect": true
+    },
+    {
+      "id": "touchdisplay.getStorageView",
+      "context": "touchdisplay",
+      "method": "getStorageView",
+      "arguments": [
+        {
+          "name": "event",
+          "type": "table"
+        },
+        {
+          "name": "seconds",
+          "type": "integer",
+          "optional": true
+        }
+      ],
+      "returns": [
+        {
+          "name": "result",
+          "type": "table"
+        }
+      ],
+      "effect": false
+    },
+    {
+      "id": "touchdisplay.getStorageContents",
+      "context": "touchdisplay",
+      "method": "getStorageContents",
+      "arguments": [
+        {
+          "name": "view",
+          "type": "table"
+        }
+      ],
+      "returns": [
+        {
+          "name": "result",
+          "type": "table"
+        }
+      ],
+      "effect": false
+    },
+    {
+      "id": "touchdisplay.getTankLevels",
+      "context": "touchdisplay",
+      "method": "getTankLevels",
+      "arguments": [
+        {
+          "name": "view",
+          "type": "table"
+        }
+      ],
+      "returns": [
+        {
+          "name": "result",
+          "type": "table"
+        }
+      ],
+      "effect": false
+    },
+    {
+      "id": "touchdisplay.showStorage",
+      "context": "touchdisplay",
+      "method": "showStorage",
+      "arguments": [
+        {
+          "name": "view",
+          "type": "table"
+        }
+      ],
+      "returns": [],
+      "effect": true
+    },
+    {
+      "id": "touchdisplay.getStorageGroup",
+      "context": "touchdisplay",
+      "method": "getStorageGroup",
+      "arguments": [
+        {
+          "name": "event",
+          "type": "table"
+        },
+        {
+          "name": "addresses",
+          "type": "string",
+          "optional": true
+        },
+        {
+          "name": "kind",
+          "type": "string",
+          "optional": true
+        }
+      ],
+      "returns": [
+        {
+          "name": "result",
+          "type": "table"
+        }
+      ],
+      "effect": false
+    },
+    {
+      "id": "touchdisplay.getFlow",
+      "context": "touchdisplay",
+      "method": "getFlow",
+      "arguments": [
+        {
+          "name": "data",
+          "type": "table"
+        },
+        {
+          "name": "key",
+          "type": "string",
+          "optional": true
+        }
+      ],
+      "returns": [
+        {
+          "name": "result",
+          "type": "table"
+        }
+      ],
+      "effect": false
+    },
+    {
+      "id": "touchdisplay.getRemainingTime",
+      "context": "touchdisplay",
+      "method": "getRemainingTime",
+      "arguments": [
+        {
+          "name": "data",
+          "type": "table"
+        }
+      ],
+      "returns": [
+        {
+          "name": "result",
+          "type": "table"
+        }
+      ],
+      "effect": false
+    },
+    {
+      "id": "touchdisplay.isThreshold",
+      "context": "touchdisplay",
+      "method": "isThreshold",
+      "arguments": [
+        {
+          "name": "event",
+          "type": "table"
+        },
+        {
+          "name": "value",
+          "type": "number|table"
+        },
+        {
+          "name": "low",
+          "type": "number",
+          "optional": true
+        },
+        {
+          "name": "high",
+          "type": "number",
+          "optional": true
+        },
+        {
+          "name": "key",
+          "type": "string",
+          "optional": true
+        }
+      ],
+      "returns": [
+        {
+          "name": "result",
+          "type": "boolean"
+        }
+      ],
+      "effect": false
+    },
+    {
+      "id": "touchdisplay.touchButton",
+      "context": "touchdisplay",
+      "method": "touchButton",
+      "arguments": [
+        {
+          "name": "event",
+          "type": "table"
+        },
+        {
+          "name": "label",
+          "type": "string"
+        },
+        {
+          "name": "x",
+          "type": "number",
+          "optional": true
+        },
+        {
+          "name": "y",
+          "type": "number",
+          "optional": true
+        },
+        {
+          "name": "width",
+          "type": "number",
+          "optional": true
+        },
+        {
+          "name": "height",
+          "type": "number",
+          "optional": true
+        }
+      ],
+      "returns": [
+        {
+          "name": "result",
+          "type": "boolean"
+        }
+      ],
+      "effect": true
+    },
+    {
+      "id": "touchdisplay.getPage",
+      "context": "touchdisplay",
+      "method": "getPage",
+      "arguments": [
+        {
+          "name": "event",
+          "type": "table"
+        },
+        {
+          "name": "pages",
+          "type": "integer"
+        },
+        {
+          "name": "forward",
+          "type": "boolean"
+        },
+        {
+          "name": "backward",
+          "type": "boolean",
+          "optional": true
+        },
+        {
+          "name": "key",
+          "type": "string",
+          "optional": true
+        }
+      ],
+      "returns": [
+        {
+          "name": "result",
+          "type": "integer"
+        }
+      ],
+      "effect": false
+    },
+    {
+      "id": "touchdisplay.showText",
+      "context": "touchdisplay",
+      "method": "showText",
+      "arguments": [
+        {
+          "name": "event",
+          "type": "table"
+        },
+        {
+          "name": "text",
+          "type": "string|number"
+        },
+        {
+          "name": "x",
+          "type": "number",
+          "optional": true
+        },
+        {
+          "name": "y",
+          "type": "number",
+          "optional": true
+        },
+        {
+          "name": "width",
+          "type": "number",
+          "optional": true
+        },
+        {
+          "name": "height",
+          "type": "number",
+          "optional": true
+        },
+        {
+          "name": "align",
+          "type": "string",
+          "optional": true
+        },
+        {
+          "name": "data",
+          "type": "table",
+          "optional": true
+        }
+      ],
+      "returns": [],
+      "effect": true
+    },
+    {
+      "id": "touchdisplay.showAlarm",
+      "context": "touchdisplay",
+      "method": "showAlarm",
+      "arguments": [
+        {
+          "name": "event",
+          "type": "table"
+        },
+        {
+          "name": "active",
+          "type": "boolean"
+        },
+        {
+          "name": "label",
+          "type": "string"
+        },
+        {
+          "name": "x",
+          "type": "number",
+          "optional": true
+        },
+        {
+          "name": "y",
+          "type": "number",
+          "optional": true
+        },
+        {
+          "name": "width",
+          "type": "number",
+          "optional": true
+        },
+        {
+          "name": "height",
+          "type": "number",
+          "optional": true
+        }
+      ],
+      "returns": [],
+      "effect": true
+    },
+    {
+      "id": "touchdisplay.showTrend",
+      "context": "touchdisplay",
+      "method": "showTrend",
+      "arguments": [
+        {
+          "name": "event",
+          "type": "table"
+        },
+        {
+          "name": "value",
+          "type": "number|table"
+        },
+        {
+          "name": "key",
+          "type": "string",
+          "optional": true
+        },
+        {
+          "name": "samples",
+          "type": "integer",
+          "optional": true
+        },
+        {
+          "name": "x",
+          "type": "number",
+          "optional": true
+        },
+        {
+          "name": "y",
+          "type": "number",
+          "optional": true
+        },
+        {
+          "name": "width",
+          "type": "number",
+          "optional": true
+        },
+        {
+          "name": "height",
+          "type": "number",
+          "optional": true
+        }
+      ],
+      "returns": [],
+      "effect": true
+    },
+    {
+      "id": "touchdisplay.showSvg",
+      "context": "touchdisplay",
+      "method": "showSvg",
+      "arguments": [
+        {
+          "name": "event",
+          "type": "table"
+        },
+        {
+          "name": "svg",
+          "type": "string"
+        },
+        {
+          "name": "x",
+          "type": "number",
+          "optional": true
+        },
+        {
+          "name": "y",
+          "type": "number",
+          "optional": true
+        },
+        {
+          "name": "width",
+          "type": "number",
+          "optional": true
+        },
+        {
+          "name": "height",
+          "type": "number",
+          "optional": true
+        }
+      ],
+      "returns": [],
       "effect": true
     },
     {
@@ -5791,6 +6268,7 @@
     "onDraw",
     "onPointer",
     "onDoubleTap",
-    "onHold"
+    "onHold",
+    "onRefresh"
   ]
 }

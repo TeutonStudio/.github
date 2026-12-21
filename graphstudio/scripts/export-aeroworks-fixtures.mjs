@@ -23,8 +23,12 @@ for(const {metadata,project} of aeroworksDemoProjects()){
   const editor=createLuaEditorProject(project)
   await save(metadata.id,importLuaProjectCard(editor.card('module:'+metadata.entrypoint)),editor)
 }
-for(const {id} of examples.aeroworksTypedExamples){
-  const document=examples.aeroworksTypedDocument(importScript(examples.aeroworksTypedGraph(id)),id)
-  await save('typed-'+id,document)
+async function saveTyped(id,options={},filename=id){
+  const document=examples.aeroworksTypedDocument(importScript(examples.aeroworksTypedGraph(id,options)),id)
+  writeFileSync(join(directory,'typed-'+filename+'.json'),JSON.stringify(document,null,2)+'\n')
+  await save('typed-'+filename,document)
 }
-console.log('13 Demo-Projekte und 6 typisierte Beispiele als Lua und Graphpack exportiert.')
+for(const {id} of examples.aeroworksTypedExamples)await saveTyped(id)
+// Exercise the form's non-default value and target in the Minecraft fixture.
+await saveTyped('embedded',{display:2,value:73},'second')
+console.log('Pult-Demos, typisierte Beispiele und zweite Anzeige als Lua und Graphpaket exportiert.')

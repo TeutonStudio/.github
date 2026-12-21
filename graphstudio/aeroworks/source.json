@@ -1,7 +1,7 @@
 {
   "repository": "https://github.com/TeutonStudio/CC-Aeroworks",
   "version": "1.6.0",
-  "catalogSha256": "8b3470de1c423a3c5003ca17b4631475833b539fb57e31b11ae7386908269f20",
+  "catalogSha256": "18e97e621ec839aa8cc9c3ae7b290d3cca9ad703f46812dd929cde0f41bdc617",
   "files": {
     "local-desk.lua": "828340a60b72fb7369cc7ff34e34771c0ab7eb641a913c2939c0534f66fb8b37",
     "network-basics.lua": "4cf40f65a1993f862f03400bba82adf94aa2332414446b7f7ddbc9fe3154de1d",

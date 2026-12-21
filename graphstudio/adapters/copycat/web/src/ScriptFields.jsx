@@ -13,6 +13,24 @@ export function ScriptFields({node,edit,disabled=false,compact=false}) {
   const definition=scriptDefinition(node)
   const setParam=(id,value)=>edit({params:{...node.params,[id]:value}})
   const field=(id,label,type,value,optional=false)=>{
+    if(id==='arg_1' && (api?.method==='showSvg' || api?.method==='showText')){
+      const svg=api.method==='showSvg'
+      return <div key={id}>
+        <label>{label}<textarea rows={compact?2:4} disabled={disabled} value={value??''}
+          style={{width:'100%',resize:'vertical'}} onChange={event=>setParam(id,event.target.value)}/></label>
+        {svg && <label>SVG laden<input type="file" accept=".svg,image/svg+xml" disabled={disabled}
+          onChange={async event=>{
+            const input=event.currentTarget,file=input.files?.[0]
+            if(!file)return
+            input.value=''
+            input.setCustomValidity('')
+            if(file.size>16384){input.setCustomValidity('SVG darf höchstens 16 KiB groß sein.');input.reportValidity();return}
+            const source=await file.text()
+            if(!/<svg[\s>]/.test(source)){input.setCustomValidity('SVG-Element fehlt.');input.reportValidity();return}
+            setParam(id,source)
+          }}/></label>}
+      </div>
+    }
     if(type.startsWith('RESULT_OF:') || type==='HANDLE')return <small key={id}>{label} verbinden</small>
     if(type.includes('TABLE'))return <label key={id}>{label}
       <input type="text" defaultValue={value===undefined?'':JSON.stringify(value)} placeholder="JSON-Tabelle"
@@ -59,6 +77,11 @@ export function ScriptFields({node,edit,disabled=false,compact=false}) {
     scriptInputs:Object.fromEntries(Object.entries(node.scriptInputs).filter(([id])=>id!==slot))
   })
   const api=aeroCall(node.kind.slice(4))
+  // Keep the main content editable on the graph. The inspector always
+  // exposes every field, including bounds and optional state keys.
+  const panelCard=compact && api?.context==='touchdisplay' &&
+    ['showText','showSvg','showTrend','showAlarm','touchButton'].includes(api.method)
+  const showField=port=>!panelCard || ['text','svg','label','samples'].includes(api.arguments[Number(port.id.slice(4))]?.name)
   return <div className="script-fields nodrag nopan" onPointerDown={event=>event.stopPropagation()}>
     {node.kind==='LUA_ADDON_CALL' && (!node.params.commit || node.params.dynamicArguments) && <>
       <label>Zugriff<IconSelect domain="luaReceiver" value={node.params.receiver} disabled={disabled || !!node.scriptInputs.address} onChange={event=>edit({params:{...node.params,receiver:event.target.value,api:'api'}})}>
@@ -81,7 +104,7 @@ export function ScriptFields({node,edit,disabled=false,compact=false}) {
       onChange={event=>setParam('global',event.target.value==='global')}>
       <option value="module">require</option><option value="global">Global ({api.global})</option>
     </IconSelect></label>}
-    {definition.description && <small>{definition.description}</small>}
+    {!panelCard && definition.description && <small>{definition.description}</small>}
     {definition.requirements?.length>1 && <small>Benötigt {definition.requirements.slice(1).join(', ')}</small>}
     {node.kind==='LUA_IF'  && <label>Wechsler
       <IconSelect domain="conditionCount" aria-label="Wechsler" value={twoConditions?'two':'one'} disabled={disabled} onChange={changeConditions}>
@@ -95,8 +118,9 @@ export function ScriptFields({node,edit,disabled=false,compact=false}) {
         {redstoneSides.map(([side,label])=><option key={side} value={side}>{label}</option>)}
       </IconSelect></label>
       : definition.literal && definition.output!=='NIL' && field('value','Wert',definition.output,node.params.value)}
-    {scriptPorts(node).filter(port=>port.type!=='SCRIPT' && !node.scriptInputs?.[port.id])
+    {scriptPorts(node).filter(port=>port.type!=='SCRIPT' && !node.scriptInputs?.[port.id] && showField(port))
       .map(port=>field(port.id,port.label,port.type,node.params[port.id]??port.value,port.optional))}
+    {panelCard && <small>Position und Größe im Inspektor</small>}
     {definition.variadic && <>
       <p className="hint">Aktionen werden in der Reihenfolge dieser Eingänge ausgeführt.</p>
       <div className="script-sequence">

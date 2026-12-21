@@ -279,16 +279,19 @@ function Studio({ mode, active, project, importedEntry }) {
   const extraConditionConnected=geometryCondition && [2,3,4].some(index=>geometryCondition.ports[index].source)
   const kinds = luaSource ? model.building.filter(kind=>isLuaSyntax({kind})) : mode === 'form' ? model.form.map(type => type.kind).filter(kind => kind !== 'OUTPUT' && !['POSITION_Y','POSITION_Z'].includes(kind)) : model.building.filter(kind => !isLuaSyntax({kind}) && !['RESULT','POSITION_Y','POSITION_Z'].includes(kind) && !(model.building.includes('SERVICE_SHAFT_SEGMENT') && ['SERVICE_SHAFT','ELEVATOR_SHAFT'].includes(kind)) && !(model.directAreas && ['SEGMENT_LAYOUT','ROOM_GEOMETRY','ROOF_LEVEL','ROOF_LAYOUT'].includes(kind)))
   const edgeId = ({ target, port }) => `${target}/${port}`
+  // A Lua-only program still serializes the building schema's default wall.
+  const hideEmptyWall = luaSource || (isProgram(cardResult(document)) &&
+    document.graph.nodes.every(n=>n.id==='empty_wall'||isScript(n)||isProgram(n)))
   const nodePresentation = useMemo(() => {
     const parameters=mode==='building'?graphParameters(document):[]
     const hidden=new Set(foldedGroups.flatMap(group=>group.nodes))
-    if(luaSource)hidden.add('empty_wall')
+    if(hideEmptyWall)hidden.add('empty_wall')
     const ordinary=entries.filter(data=>!hidden.has(data.node.id)).map(data=>({
       id:data.node.id,type:'architect',data:{...data,node:data.node.kind==='COPYCAT'&&referenceAt(document,data.node.id,library)?{...data.node,kind:'GRAPH_REFERENCE'}:data.node,mode,parameters:data.node.id===resultNode.node.id?parameters:[],onParameterOrder:readOnly?undefined:order=>transact(()=>commit({...document,graph:orderGraphParameters(document,order)})),onInputOrder:readOnly?undefined:order=>transact(()=>commit(configureDocument(mode,document,data.node.id,'$inputOrder',order))),onControl:readOnly?undefined:(path,value)=>transact(()=>commit(configureDocument(mode,document,data.node.id,path,value))),onOperation:readOnly?undefined:kind=>model.operators?.[data.node.kind]?transact(()=>commit(changeOperator(mode,document,data.node.id,kind))):changeOperation(data.node.id,kind),reference:referenceAt(document,data.node.id,library),diagnostic:diagnostics.find(item=>item.nodeId===data.node.id)?.message,hasOutput:data.node.id!==resultNode.node.id && data.outputType!=='LUA_LINK',groupName:document.graph.nodeGroups?.find(group=>group.nodes.includes(data.node.id))?.name},position:{x:data.node.x,y:data.node.y}
     }))
     const grouped=foldedGroups.map(group=>({id:group.id,type:'architect',position:group.position,data:{node:{id:group.id,kind:group.presentation==='geometryCondition'?'CONDITIONAL':group.presentation==='vectorSplit'?'VECTOR_SPLIT':'REFERENCE',name:group.name},conditionExpanded:group.presentation==='geometryCondition',mode,onOperation:group.presentation==='vectorSplit'&&!readOnly?kind=>changeOperation(group.id,kind):undefined,ports:group.ports.map(port=>({...port,name:port.name || portName({...port,id:port.targetPort},entries.find(e=>e.node.id===port.targetNode).node)})),outputs:group.outputs,outputType:group.outputs[0]?.type,hasOutput:group.outputs.length>0,reference:group.libraryReference,diagnostic:diagnostics.find(item=>group.nodes.includes(item.nodeId))?.message}}))
     return [...ordinary,...grouped]
-  },[entries,document,foldedGroups,diagnostics,readOnly,mode,library])
+  },[entries,document,foldedGroups,diagnostics,readOnly,mode,library,hideEmptyWall])
   const nodes = useMemo(() => {
     const selected = new Set(selectedIds)
     return nodePresentation.map(node => ({...node,selected:selected.has(node.id)}))
@@ -492,6 +495,7 @@ function Studio({ mode, active, project, importedEntry }) {
     setSelectedWire(null); setMessage(null)
   }
   const count = entries.length
+  const reserved = hideEmptyWall && entries.some(e=>e.node.id==='empty_wall') ? 1 : 0
   const maxNodes = luaSource ? 1024 : mode === 'form' ? model.formNodes : model.buildingNodes
   const arrangementNode=mode==='building' && current && !selectedGroup && (['PATTERN','STOREY'].includes(current.node.kind) || ['SEGMENT_UNION','SEGMENT_INTERSECTION','SEGMENT_DIFFERENCE','SEGMENT_SYMMETRIC_DIFFERENCE','SEGMENT_ROTATE','SEGMENT_MIRROR','SEGMENT_TRANSFORM'].includes(current.node.kind)) ? current.node : null
   useEffect(()=>{if(arrangementNode?.kind==='STOREY')setPreviewMode('selected')},[arrangementNode?.id,arrangementNode?.kind])
@@ -532,7 +536,8 @@ function Studio({ mode, active, project, importedEntry }) {
       setMessage({error:true,text:error.message})
     } finally {setPacking(false)}
   }
-  const exportFile = () => scriptCard ? exportGraphPack() : transact(() => downloadJson(writeGraph(mode, freezeLuaSources(document,resolveLuaDraft)), mode))
+  const exportJson = () => transact(() => downloadJson(writeGraph(mode, freezeLuaSources(document,resolveLuaDraft)), mode))
+  const exportFile = scriptCard ? exportGraphPack : exportJson
   const addCallable = call => {
     setShowCallables(false)
     add({kind:'LUA_ADDON_CALL',name:call.mod ? call.api+'.'+call.method : '',params:structuredClone(call)})
@@ -759,9 +764,10 @@ function Studio({ mode, active, project, importedEntry }) {
             <IconSelect domain="version" aria-label="Graphversion" value={viewedEntry?.id || ''} onChange={event=>selectVersion(event.target.value)}><option value="">Unversioniert</option>{versions.map(entry=><option key={entry.id} value={entry.id} iconMeta={{version:entry.version || 1}}>v{entry.version || 1}</option>)}</IconSelect>
             {!readOnly && <button type="button" className="save-version" onClick={()=>transact(()=>save())}>Als v{1+Math.max(0,...versions.map(entry=>entry.version || 1))} speichern</button>}
             <button type="button" onClick={()=>setFileDialog(true)}>Bibliothek</button>
-            <button type="button" disabled={packing} onClick={exportFile}>{scriptCard ? 'Graphpaket für CCVisual' : 'Graph-JSON exportieren'}</button>
+            <button type="button" onClick={exportJson}>Graph-JSON exportieren</button>
+            {scriptCard && <button type="button" disabled={packing} onClick={exportGraphPack}>Graphpaket für CCVisual</button>}
             {isProgram(cardResult(document)) && <button type="button" onClick={()=>transact(()=>downloadLua(document,library,resolveLuaDraft))}>Lua exportieren</button>}
-            <small>{document.graph.nodes.some(n=>n.kind==='GROUP_INPUT')?'Gruppe · ':''}{count} / {maxNodes}{readOnly ? ' · Betrachten' : ''}</small>
+            <small>{document.graph.nodes.some(n=>n.kind==='GROUP_INPUT')?'Gruppe · ':''}{count - reserved} / {maxNodes - reserved}{readOnly ? ' · Betrachten' : ''}</small>
           </div>
           <div className="button-row graph-actions" role="group" aria-label="Graphaktionen">
             <button type="button" aria-label="Rückgängig" title="Rückgängig · Strg+Z" disabled={readOnly || !history.past.length} onClick={()=>travelHistory('undo')}>↶</button>
@@ -890,7 +896,7 @@ function App() {
 <nav aria-label="Graph"><span>{showLuaProject ? projectName : 'Graph'}</span></nav>
       {showLuaProject || aeroworks ? <a href={aeroworksExample?aeroworksLink:luaGraph?currentProjectLink:'?editor=graph'}>{aeroworksExample?'Pult-Demos':luaGraph?'Zur Lua-Projektübersicht':'Zum Graph-Editor'}</a>
         : <button type="button" onClick={() => openPanel('materials')}>Meine Bibliotheken</button>}
-      {!aeroworks && <a href={aeroworksLink}>CC-Aeroworks · Pult-Demos</a>}
+      {!aeroworks && <a href={aeroworksLink}>CC-Aeroworks · Deskcomputer und Pult-Demos</a>}
       <a href={wiki}>Zum Wiki ↗</a>
     </header>
     {aeroworks

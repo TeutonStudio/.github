@@ -22,9 +22,27 @@ test('wired, embedded, inputs, pixel, handler and telemetry graphs generate Lua'
     luaparse.parse(lua,{luaVersion:'5.3'})
     if(id==='wired'||id==='embedded'){
       assert.equal(lua.match(/setDisplayNumber/g)?.length,1)
-      assert.match(lua,/\["socket"\], 42\)/)
+      assert.match(lua,/, 42\)/)
     }
   }
+})
+
+test('deskcomputer resolves one unbound display and passes both results to the writer',()=>{
+  const graph=aeroworksTypedGraph('embedded',{display:2,value:-7})
+  const lua=compile(graph)
+  assert.match(lua,/local _gs1, _gs2 = require\("cc_aeroworks.peripherals"\)\["getDisplayTarget"\]\(2\)/)
+  assert.match(lua,/assert\(_gs1, .*\)\)\["setDisplayNumber"\]\(_gs2, -7\)/)
+  assert.equal(lua.match(/getDisplayTarget/g).length,1)
+  assert.throws(()=>aeroworksTypedGraph('embedded',{display:0}),/ab 1/)
+  assert.throws(()=>aeroworksTypedGraph('embedded',{value:1.5}),/ganze Zahl/)
+  assert.notEqual(graph.id,aeroworksTypedGraph('embedded').id)
+})
+
+test('live desk graph blocks on a tap before writing its X coordinate',()=>{
+  const lua=compile(aeroworksTypedGraph('desk-touch'))
+  assert.match(lua,/while true do\n +local .*os.pullEvent\("cc_aeroworks_console_touch"\)/)
+  assert.match(lua,/\["setDisplayNumber"\]\(_gs\d+, _gs6, true\)/)
+  assert.equal(lua.match(/os.pullEvent/g).length,1)
 })
 
 test('sequenced calls expose distinct indexed results and only execute once',()=>{
@@ -47,4 +65,31 @@ test('sequenced calls expose distinct indexed results and only execute once',()=
   assert.equal(generated.match(/os.pullEvent/g)?.length,1)
   assert.match(generated,/print\(_gs6\)\nprint\(_gs9\)/)
   assert.throws(()=>compile({...graph,edges:edges.map(e=>e.to==='sequence'&&e.port==='first'?{...e,from:'printA'}:e)}),/vor seiner Rückgabe/)
+})
+
+test('tank panel shares one typed chain across refresh and touch callbacks',()=>{
+  const graph=aeroworksTypedGraph('tankliste')
+  assert.equal(graph.nodes.length,7)
+  const lua=compile(graph)
+  for(const name of ['onTap','onDraw','onRefresh']) assert.ok(lua.includes(name+' = function(_gs_event)'))
+  for(const name of ['getStorageView','getStorageContents','getTankLevels','showStorage']){
+    assert.equal(lua.split(name).length,4)
+    assert.ok(catalog['AERO.touchdisplay.'+name].description)
+  }
+  assert.equal(aeroworksTypedExamples.find(item=>item.id==='tankliste').startMode,'display-handler')
+  graph.nodes.find(n=>n.id==='view').params.arg_1=5
+  assert.ok(compile(graph).includes('(_gs_event, 5)'))
+})
+
+test('responsive text and two-page monitor export as typed display handlers',()=>{
+  const text=compile(aeroworksTypedGraph('schrift'))
+  assert.match(text,/showText.*_gs_event, "OK"/)
+  const monitor=compile(aeroworksTypedGraph('tankmonitor'))
+  for(const name of ['getStorageGroup','getFlow','getRemainingTime','isThreshold','touchButton','getPage','showText','showSvg','showTrend','showAlarm']){
+    assert.ok(monitor.includes('["'+name+'"]('),name)
+    assert.ok(catalog['AERO.touchdisplay.'+name].description)
+  }
+  assert.equal(monitor.split('["touchButton"]').length,3)
+  assert.ok(monitor.includes('onRefresh = function'))
+  assert.ok(monitor.includes('onTap = function'))
 })

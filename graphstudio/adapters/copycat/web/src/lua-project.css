@@ -21,6 +21,18 @@
 .lua-project-inspector-body h2 {font-size:16px;margin:12px 0}
 .lua-project-results {padding:0;list-style:none;max-height:210px;overflow:auto}
 .lua-project-results button {width:100%;text-align:left}
+main.desk-library {display:block;max-width:1120px;margin:0 auto;padding:12px 24px 32px;overflow:auto}
+.desk-starter {padding:16px 20px;background:var(--panel);border:1px solid var(--line);border-radius:8px}
+.desk-starter h3 {margin:0}
+.desk-starter form {display:flex;flex-wrap:wrap;gap:12px;align-items:end}
+.desk-starter input {width:8em}
+.desk-starter button:first-of-type {border-color:var(--mint);color:var(--mint)}
+.desk-library p {font-size:14px;color:var(--muted);line-height:1.5}
+.desk-library p:last-child {margin-bottom:0}
+.desk-examples {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:24px}
+.desk-examples .lua-project-results {max-height:none;overflow:visible}
+.desk-examples li {padding:12px 0;border-top:1px solid var(--line)}
+.desk-examples p {margin-top:4px}
 .lua-project-source {padding:10px;overflow:auto;max-height:54vh;background:#171c21;font-size:12px;overflow-wrap:normal}
 @media (max-width: 700px) {
   .lua-project .lua-project-workbench {grid-template-columns:1fr;grid-template-rows:minmax(0,1.1fr) minmax(0,1fr)}
