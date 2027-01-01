@@ -103,9 +103,11 @@ export async function importRepository(url, ref = '', root = '') {
   const files = sourceFiles.filter(item => !root || item.path.startsWith(root.replace(/\/$/, '') + '/'))
   const blocks = {}, models = {}, textures = {}
   for (const file of files) {
-    const match = /(?:^|\/)assets\/([a-z0-9_.-]+)\/(blockstates|models|textures)\/(.+)\.(json|png)$/.exec(file.path)
-    if (!match || (match[2] === 'textures' ? match[4] !== 'png' : match[4] !== 'json')) continue
-    const id = resourceId(`${match[1]}:${match[3]}`)
+    const match = /(?:^|\/)assets\/([a-z0-9_.-]+)\/(blockstates|models|textures)\/(.+)\.(json|png|obj|mtl)$/.exec(file.path)
+    if (!match) continue
+    const meshText=['obj','mtl'].includes(match[4])
+    if (meshText ? match[2]!=='models' : (match[2]==='textures')!==(match[4]==='png')) continue
+    const id = resourceId(`${match[1]}:${match[3]}${meshText?'.'+match[4]:''}`)
     const target = match[2] === 'blockstates' ? blocks : match[2] === 'models' ? models : textures
     target[id] ??= rawUrl(repo, commit, file.path)
   }
@@ -125,45 +127,100 @@ export async function importRepository(url, ref = '', root = '') {
     ids: [...new Set(metadata.flatMap(data => data.ids))], dependencies: metadata.flatMap(data => data.dependencies), blocks, models, textures }
 }
 
-export function createMaterials(mods = [], cache = { get: async () => null, put: async () => {} }) {
+export function createMaterials(mods = [], cache = { get: async () => null, put: async () => {} }, packs = [], original = null) {
   const blocks = { ...vanilla.blocks }, models = { ...vanilla.models }, textures = { ...vanilla.textures }
   const owners = {}
-  for (const mod of mods) {
+  for (const mod of [original,...mods,...packs].filter(Boolean)) {
     Object.assign(blocks, mod.blocks); Object.assign(models, mod.models); Object.assign(textures, mod.textures)
-    for (const id of Object.keys(mod.blocks)) owners[id] = mod.repo
+    if(mod===original)Object.assign(textures,vanilla.textures)
+    for (const id of Object.keys(mod.blocks)) owners[id] = mod.owners?.[id]||mod.repo
+  }
+  const blobs=new Map(),alternates=new Map()
+  function urlOf(value){
+    if(!value||typeof value==='string')return value||null
+    if(!blobs.has(value))blobs.set(value,URL.createObjectURL(value))
+    return blobs.get(value)
+  }
+  function texture(id){
+    const value=textures[id]
+    const local=original?.textures[id]
+    if(local&&value!==local&&typeof value==='string')alternates.set(value,local)
+    return urlOf(value)
+  }
+  function dispose(){
+    for(const url of blobs.values())URL.revokeObjectURL(url)
+    blobs.clear()
+    alternates.clear()
   }
   const memory = new Map()
-  const load = async value => {
+  const load = async (value,json=true) => {
     if (typeof value !== 'string') return value
     if (!memory.has(value)) memory.set(value, (async () => {
+      // A local URL is stable across JAR upgrades. Keep its JSON in memory
+      // for this page only. GitHub URLs include a content revision.
+      if(original?.prefix && value.startsWith(original.prefix))return request(value,json)
       const saved = await cache.get(value).catch(() => null)
       if (saved) return saved
-      const result = await request(value)
+      const result = await request(value,json)
       await cache.put(value, result).catch(() => {})
       return result
     })().catch(error => { memory.delete(value); throw error }))
     return memory.get(value)
   }
+  const loadResource=async (value,local,json=true)=>{
+    try{return await load(value,json)}
+    catch(error){
+      if(!local||value===local)throw error
+      return load(local,json)
+    }
+  }
   const model = async (id, seen = new Set()) => {
     id = resourceId(id)
     if (seen.has(id) || seen.size > 32) throw new Error(`Zyklische Modell-Abhängigkeit: ${id}`)
     if (!models[id]) throw new Error(`Modell fehlt: ${id}. Das zugehörige Mod-Repository verlinken.`)
-    const data = await load(models[id])
+    const data = await loadResource(models[id],original?.models[id])
     const next = new Set(seen).add(id)
-    const parent = data.parent && !data.parent.startsWith('builtin/') && !data.parent.includes(':builtin/') ? await model(data.parent, next) : {}
+    // Tracks+ ships self-contained link meshes referring to an older
+    // Create parent. Resolve their own elements when that parent is absent.
+    const inherits = data.parent && !data.parent.startsWith('builtin/') && !data.parent.includes(':builtin/')
+    const parent = inherits && (models[resourceId(data.parent)] || !data.elements?.length)
+      ? await model(data.parent, next) : {}
     return { ...parent, ...data, textures: { ...parent.textures, ...data.textures } }
   }
   const state = async id => {
     if (!blocks[id]) throw new Error(`Block fehlt in der Bibliothek: ${id}`)
-    return load(blocks[id])
+    return loadResource(blocks[id],original?.blocks[id])
   }
-  const resolve = async value => {
-    const { block, properties: requested } = parseMaterial(value)
-    const data = await state(block)
+  // NeoForge's OBJ loader refers to a material library next to the mesh.
+  // Read only entries in the resource index. Never follow external MTL URLs.
+  async function meshText(id) {
+    const value = await loadResource(models[id], original?.models[id], false)
+    return typeof value === 'string' ? value : value?.text
+  }
+  async function meshData(data) {
+    const id = resourceId(data.model).replace(':models/', ':')
+    if (!id.endsWith('.obj')) return null
+    const text = await meshText(id)
+    const file = text?.match(/^mtllib[ \t]+([a-z0-9_.-]+\.mtl)\s*$/m)?.[1]
+    if (!file || file.includes('..')) return null
+    const library = await meshText(id.slice(0, id.lastIndexOf('/') + 1) + file)
+    if (!library) return null
+    const materials = new Map()
+    let name
+    for (const line of library.split('\n')) {
+      const [op, value] = line.trim().split(/\s+/)
+      if (op === 'newmtl') name = value
+      if (op === 'map_Kd' && name && /^#?[a-z0-9_:./-]+$/.test(value) && !value.includes('..')) materials.set(name, value)
+    }
+    return {text, materials, flip: data.flip_v === true}
+  }
+  const resolve = async (value,vehicle) => {
+    const {block,properties:requested}=vehicle||parseMaterial(value)
+    const data = vehicle?.variant ? {} : await state(block)
     const properties = { ...defaultProperties(data), ...requested }
     const options = stateOptions(data)
-    for (const [key, value] of Object.entries(properties)) if (!options[key]?.includes(value)) throw new Error(`Unbekannter Blockzustand: ${key}=${value}`)
-    const variants = stateModels(data, properties)
+    if(!vehicle)for (const [key, value] of Object.entries(properties)) if (!options[key]?.includes(value)) throw new Error(`Unbekannter Blockzustand: ${key}=${value}`)
+    const variants = vehicle?.variant ? [vehicle.variant] : stateModels(data, properties)
     if (!variants.length) throw new Error('Dieser Blockzustand besitzt kein passendes Modell.')
     const resolved = await Promise.all(variants.map(variant => model(variant.model)))
     const missing = new Set()
@@ -175,8 +232,9 @@ export function createMaterials(mods = [], cache = { get: async () => null, put:
       }
       if (!key) return null
       const id = resourceId(key)
-      if (!textures[id]) missing.add(id)
-      return textures[id] || null
+      const url=texture(id)
+      if (!url) missing.add(id)
+      return url
     }
     const variantsFaces = resolved.map((data, index) => rotateFaces(['east', 'west', 'up', 'down', 'south', 'north'].map(face => {
         const key = data.elements?.flatMap(element => element.faces?.[face] ? [element.faces[face].texture] : [])[0]
@@ -184,8 +242,28 @@ export function createMaterials(mods = [], cache = { get: async () => null, put:
         return faceTexture(data, key)
     }), variants[index]))
     const faces = Array.from({ length: 6 }, (_, face) => variantsFaces.map(faces => faces[face]).find(Boolean) || null)
-    return { block, properties, faces, missing: [...missing], models: variants, multipart: variants.length > 1,
+    const layers = vehicle ? [] : undefined
+    let budget = 256
+    async function append(data, variant, depth = 0) {
+      if (--budget < 0 || depth > 16) throw new Error('Das zusammengesetzte Modell ist zu groß.')
+      if (['neoforge:composite', 'forge:composite'].includes(data.loader)) {
+        for (const item of Object.values(data.children || {})) {
+          const child = typeof item === 'string' ? {parent: item} : item
+          const parent = child.parent ? await model(child.parent) : {}
+          await append({...parent, ...child, textures: {...data.textures, ...parent.textures, ...child.textures}}, variant, depth + 1)
+        }
+        return
+      }
+      const obj = ['neoforge:obj', 'forge:obj'].includes(data.loader) ? await meshData(data) : null
+      layers.push({variant, obj, elements: data.loader ? [] : data.elements || [], url: key => faceTexture(data, key)})
+    }
+    if (vehicle) for (const [i, part] of resolved.entries()) await append(part, variants[i])
+    return { block, properties, faces, layers, missing: [...missing], models: variants, multipart: variants.length > 1,
       warning: resolved.some(data => data.loader) ? 'Eigenen Modell-Loader kann der Browser nicht ausführen.' : !faces.some(Boolean) ? 'Dieser Zustand besitzt keine darstellbare Blocktextur (z. B. Entity- oder Spezialmodell).' : '' }
   }
-  return { ids: Object.keys(blocks).sort(), owner: id => owners[id] || 'Minecraft 1.21.1 · Faithful 64×', state, resolve }
+  const animated=url=>!original?.prefix||!url.startsWith(original.prefix)||original.animated?.has(url)
+  return { original,texture,animated,backup:url=>urlOf(alternates.get(url)),dispose,has:id=>Object.hasOwn(blocks,id),
+    resolveBlock:(block,properties)=>resolve(null,{block,properties}),
+    resolvePart:(block,rotation)=>resolve(null,{block,variant:{model:block,...rotation}}),
+    ids: Object.keys(blocks).sort(), owner: id => owners[id] || 'Minecraft 1.21.1 · Faithful 64×', state, resolve }
 }

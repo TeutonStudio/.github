@@ -59,6 +59,10 @@ export function NodeAppearance({data:{node,ports=[],groupName,outputType,produce
     {nodeControls(mode,node).map(control=><div key={control.path} className="node-operation nodrag nopan" onPointerDown={event=>event.stopPropagation()} onClick={event=>event.stopPropagation()}>{control.choices
       ? <label>{control.label}<IconSelect domain={control.domain || 'type'} aria-label={control.label} value={control.value} disabled={!onControl} onChange={event=>onControl(control.path,event.target.value)}>{control.choices.map(choice=>{const [value,label]=Array.isArray(choice)?choice:[choice,choice];return <option value={value} key={value}>{label}</option>})}</IconSelect></label>
       : <IntegerField disabled={!onControl} label={control.label} value={control.value} min={control.min} max={control.max} onChange={value=>onControl?.(control.path,value)}/>}</div>)}
+    {node.kind==='ERROR'&&<label className="node-operation node-input-name nodrag nopan" onPointerDown={e=>e.stopPropagation()}>
+      Fehlermeldung<input disabled={!onControl} value={node.message} placeholder="Ungültiges Argument"
+        onChange={event=>onControl?.('message',event.target.value)}/>
+    </label>}
     {isScript(node) && <ScriptFields compact node={node} disabled={!onControl} edit={patch=>onControl?.('$scriptPatch',patch)}/>}
     <GroupParameters parameters={parameters} onOrder={onParameterOrder}/>
     {outputs.length>1 && <div className="ports-output">{outputs.map(output=><div className="port" key={output.id}><span>{output.name}</span><Socket preview={preview} type="source" position={Position.Right} id={output.id} style={{background:portStyle(output.type).color}} title={`${output.name} · ${output.type}`} aria-label={`Ausgang ${output.name} · ${output.type}`}/></div>)}</div>}

@@ -15,6 +15,16 @@ Lokal: `http://127.0.0.1:4317/copycat/?editor=graph`. Alte URLs mit `editor=form
 
 Unter **Bibliothek → Beispiel öffnen → Gemeinsame Anzahl · Segment und Lua** liegt ein bearbeitbares Beispiel: Derselbe Anzahlknoten steuert ein Segment und eine Lua-Wiederholung. Den Ergebnistyp zwischen **Lua-Programm** und **Segment** umstellen, um beide Ausgaben zu prüfen.
 
+## Sublevel-Designer
+
+Unter **Bibliothek → Beispiel öffnen → Kettenradreihe · Sublevel** steuert der Gruppeneingang **Länge** die Position des Endrads und die Anzahl der Laufrollen. Der Standardwert 7 ergibt zwei Antriebsräder und fünf Laufrollen. Der [Aufbau der Zahlenleitungen](SUBLEVEL.md#kettenradreihe-mit-veränderlicher-länge) zeigt auch die Prüfung für Längen unter 2.
+
+Über **Sublevel** oder **Ausgabetyp → Sublevel** wählst du den Fahrzeugbau als Ergebnis der gemeinsamen Graphkarte. Über **+ Knoten → Sublevel · Blöcke** ergänzt du Bauteile direkt neben Lua und Copycat. Unter **Inspektor → Anbauen** wählst du bis zu sechs unabhängige Seitenausgänge je Block. Die lokale Vorschau liest mit Python 3 Modelle und Texturen direkt aus den Create- und Add-on-JARs der PrismLauncher-Instanz TerrA. Für einen anderen Mod-Ordner setze `GRAPHSTUDIO_MODS_DIR`. Graphstudio liefert kein eigenes Texturpaket mit. Verlinkte Repositories und unter **Meine Bibliotheken → Materialien** geladene ZIP-Pakete und Mod-JARs haben Vorrang. Die **Wellenstrecke** zeigt Blockseiten, verbundene Baugruppen und veränderbare Blockreihen. Weitere Beispiele sind **Kettenbohrer laden** und **Pultdemo · 42**. Die [Anleitung zu Baugruppen, Bauplänen und Inbetriebnahme](SUBLEVEL.md) erklärt, wie Graphstudio, CC-Aeroworks und TeutonLib zusammenspielen.
+
+## Eigene Argumentprüfungen
+
+Über **+ Knoten → Fehler** kann eine Funktion bei einem wahren Vergleich mit einer eigenen Meldung abbrechen. **Fehler · Baugruppe** prüft Ausdrücke wie `=Eingang < 2` für jeden aktiven Aufruf. **Fehler · Lua** löst im ausgeführten Skript einen Lua-Fehler aus. Die [Anleitung zu Argumentprüfungen](SUBLEVEL.md#eigene-fehlermeldungen-für-argumente) zeigt die drei Varianten.
+
 ## Eine Karte, ein Ergebnis
 
 Form-, Segment-, Gebäude-, Wert- und Skriptknoten können gleichzeitig auf derselben Karte liegen. **+ Knoten** öffnet die gemeinsame Suche; die Kategorie **Skripte und CC:Tweaked** enthält deklarative Aktionen, Bedingungen, Sequenzen und Schleifen. Es gibt keine getrennten Graph-Tabs und keine sichtbaren Kontrollflussleitungen.

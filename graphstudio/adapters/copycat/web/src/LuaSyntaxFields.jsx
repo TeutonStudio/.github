@@ -1,3 +1,5 @@
+import {syntaxErrorParams} from './lua-syntax.js'
+
 const outputLabel={
   LUA_STATEMENT:'Anweisung', LUA_NAME:'Name', LUA_EXPRESSION:'Ausdruck', LUA_PART:'Syntaxelement',
   LUA_BLOCK:'Block', LUA_CHUNK:'Datei', LUA_LINK:'Graphreferenz'
@@ -6,6 +8,13 @@ const outputLabel={
 export function LuaSyntaxFields({node,edit,disabled=false,compact=false}) {
   const {params,scriptInputs,libraryReference}=node
   const {ports,pieces,operator,block,inline,output}=params
+  if(node.kind==='LUA_SYNTAX_ERROR')return <div className="script-fields nodrag nopan" onPointerDown={e=>e.stopPropagation()}>
+    <label>Fehlermeldung<input disabled={disabled} value={params.message}
+      onChange={event=>edit({params:syntaxErrorParams(event.target.value,!!ports.length)})}/></label>
+    <label><input type="checkbox" checked={!!ports.length} disabled={disabled||!!scriptInputs.condition}
+      onChange={event=>edit({params:syntaxErrorParams(params.message,event.target.checked)})}/> Bedingung verbinden</label>
+    {!compact&&<small>{ports.length?'Einen Lua-Ausdruck wie Eingang < 2 verbinden.':'Die Anweisung bricht das Skript beim Ausführen ab.'}</small>}
+  </div>
   const patch=(values,label)=>edit({
     params:{...params,...values},
     ...(label!==undefined && node.name.includes(' · ') ? {name:node.name.split(' · ')[0]+' · '+label} : {})

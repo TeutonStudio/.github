@@ -6,8 +6,8 @@ export class SelectionBoundary extends Component {
   static getDerivedStateFromError(error) { return {error} }
   render() {
     if(!this.state.error) return this.props.children
-    return <Modal title="Formauswahl konnte nicht geöffnet werden" onClose={this.props.onClose}>
-      <p role="alert">{this.state.error.message || 'Die Formauswahl ist fehlgeschlagen.'}</p>
+    return <Modal title={this.props.title||"Formauswahl konnte nicht geöffnet werden"} onClose={this.props.onClose}>
+      <p role="alert">{this.state.error.message || 'Die Auswahl ist fehlgeschlagen.'}</p>
       <p>Schließe die Auswahl oder versuche es erneut. Dein Graph bleibt erhalten.</p>
       <footer><button onClick={this.props.onClose}>Zurück zum Graphen</button><button onClick={()=>this.setState({error:null})}>Erneut versuchen</button></footer>
     </Modal>

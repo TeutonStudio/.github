@@ -3,7 +3,10 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import {operatorFamilies} from '../src/operator-families.js'
 import {nodeControls} from '../src/node-controls.js'
-import {nodePreview} from '../src/node-picker.js'
+import {syntaxPalette} from '../src/lua-syntax.js'
+import {portStyles} from '../src/port-styles.js'
+import {vehicleEntries} from '../src/sublevel/workbench.js'
+import {nodePreview,pickerEntries} from '../src/node-picker.js'
 import { model } from '../src/model.js'
 import { wireModels } from '../src/generated/engine.mjs'
 import { contract, fieldType } from '../src/inspector-model.js'
@@ -85,4 +88,16 @@ test('every authoring family and inline node selector has complete icon metadata
   for(const family of operatorFamilies(mode))for(const [kind]of family.operations)hasDrawing(operationIcon(kind))
   for(const kind of mode==='building'?model.building.filter(k=>k!=='RESULT'):model.form.map(n=>n.kind).filter(k=>k!=='OUTPUT'))for(const c of nodeControls(mode,nodePreview(mode,kind).node))for(const option of c.choices||[])hasDrawing(choiceIcon(c.domain,Array.isArray(option)?option[0]:option))
  }
+})
+
+test('opening the node picker on an imported Lua card decorates every actual output filter',()=>{
+  const entries=[...pickerEntries(syntaxPalette,'building',{},model.nodeProperties.building),...vehicleEntries]
+  const types=new Set(entries.map(e=>e.output))
+  assert.ok(types.has('LUA_STATEMENT'))
+  assert.ok(types.has('LUA_NAME'))
+  assert.ok(types.has('LUA_EXPRESSION'))
+  assert.ok(types.has('VEHICLE_BLOCK'))
+  const choices=decorateChoices('type',[...types].map(value=>({value,label:portStyles[value].name})))
+  choices.forEach(({icon})=>hasDrawing(icon))
+  for(const type of Object.keys(portStyles)) hasDrawing(typeIcon(type))
 })

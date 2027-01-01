@@ -1,6 +1,9 @@
 import { editorContract } from './studio-engine.mjs'
 export const portStyles = {...editorContract().portStyles,SCRIPT:{name:'Skript',symbol:'◇',color:'#e8b85d'},PROGRAM:{name:'Lua-Programm',symbol:'◆',color:'#e8b85d'},NUMBER:{name:'Dezimalzahl',symbol:'#',color:'#8ecf70'},STRING:{name:'Text',symbol:'T',color:'#66b5ff'},VALUE:{name:'Unbestimmt',symbol:'?',color:'#a2abb1'}}
 Object.assign(portStyles,{
+  NO_OUTPUT:{name:'Kein Ausgang',symbol:'!',color:'#ff9587'},
+  VEHICLE_BLOCK:{name:'Block',symbol:'⬡',color:'#87e2cc'},
+  VEHICLE_SIDE:{name:'Blockseite',symbol:'◩',color:'#ffc95b'},
   HANDLE:{name:'Geräte-Handle',symbol:'↪',color:'#69c6ac'},
   TABLE:{name:'Lua-Tabelle',symbol:'{}',color:'#8cc8ef'},
   NIL:{name:'nil',symbol:'∅',color:'#a9c5d0'},

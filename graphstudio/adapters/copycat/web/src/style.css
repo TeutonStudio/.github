@@ -163,6 +163,16 @@ button.primary:hover:not(:disabled) { background: #cef6e9; }
 .library-content label { display: grid; gap: 5px; }
 .library-tabs { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 18px; border-bottom: 1px solid #344b58; }
 .library-tabs button[aria-pressed=true], .material-list .chosen { background: #345752; border-color: #90c8ba; }
+.pack-list { display:grid; gap:8px; padding:12px; border:1px solid #3a505f; border-radius:8px; background:#101c24; overflow-wrap:anywhere; }
+.pack-list p, .pack-list h3 { margin:0; }
+.pack-list input { max-width:100%; }
+.pack-list .button-row { flex-wrap:wrap; }
+.pack-list small { color:#9db4bb; }
+.mod-sources summary { cursor:pointer; color:#97d7c6; }
+.mod-sources ul { max-height:220px; overflow:auto; list-style:none; margin:8px 0; padding:0; }
+.mod-sources li { display:grid; gap:3px; border-top:1px solid #344655; padding:6px; font-size:12px; }
+.mod-sources .hint { margin-top:8px; }
+.preview-hud .vehicle-textures { color:#ffcf9e; font-size:11px; white-space:normal; pointer-events:auto; }
 .material-picker { padding: 12px; border: 1px solid #3a505f; border-radius: 8px; margin-top: 8px; background: #101c24; }
 .material-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 5px; max-height: 210px; overflow: auto; margin: 10px 0; }
 .material-list button { text-align: left; font-size: 12px; overflow-wrap: anywhere; }
@@ -370,7 +380,7 @@ button:hover:not(:disabled), select:hover { background: #5b5b5b; }
 @media(max-width:700px) {.copycat-dialog-body {grid-template-rows:minmax(200px,1.1fr) minmax(180px,.9fr)}.copycat-thumbnail {aspect-ratio:16/9}.copycat-results {min-height:156px}.copycat-result-count {margin:4px 0}.copycat-card strong {margin-top:5px}}
 @media(max-height:600px) {.copycat-dialog-body {overflow:auto}.copycat-dialog-layout {min-height:0}.copycat-catalog,.copycat-detail {min-height:220px}.copycat-dialog-heading {padding:10px 16px}.copycat-dialog-heading p {display:none}.copycat-dialog-footer {padding:10px 16px}}
 
-.diagram-node.invalid {border-color:#f27b75}.node-diagnostic {max-width:240px;white-space:normal;padding:8px;margin:0;color:#ffafa7;font-size:11px}
+.diagram-node.invalid {border-color:#f27b75}.node-diagnostic {overflow-wrap:anywhere;max-width:240px;white-space:normal;padding:8px;margin:0;color:#ffafa7;font-size:11px}
 
 @media(max-width:700px) {.copycat-thumbnail {height:90px;aspect-ratio:auto;flex:0 0 auto}.copycat-results {min-height:170px}}
 

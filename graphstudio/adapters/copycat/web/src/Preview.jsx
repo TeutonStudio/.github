@@ -1,3 +1,4 @@
+import {addVehicle,pickVehicle} from './sublevel/Model.jsx'
 import { MaterialDialog } from './MaterialDialog.jsx'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
@@ -31,14 +32,15 @@ function dispose(group) {
     if (item.isInstancedMesh) item.dispose()
   })
   for (const geometry of geometries) geometry.dispose()
-  for (const material of materials) { material.map?.dispose(); material.dispose() }
+  for (const map of new Set([...materials].map(material=>material.map))) map?.dispose()
+  for (const material of materials) material.dispose()
 }
 
-function groundCompass(group, bounds) {
+function groundCompass(group, bounds, compact=false) {
   if (bounds.isEmpty()) return
   const center = bounds.getCenter(new THREE.Vector3())
   const size = bounds.getSize(new THREE.Vector3())
-  const diameter = Math.max(size.x, size.z, 1) * 2.5
+  const diameter = Math.max(size.x, size.z, 1) * (compact?1.32:2.5)
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 1024
   const context = canvas.getContext('2d')
@@ -78,7 +80,9 @@ function groundCompass(group, bounds) {
     new THREE.Vector3(center.x + diameter * 0.55, plane.position.y, center.z + diameter * 0.55))
 }
 
-export function Viewer({ plan, blockFrame, catalog, details, fitKey }) {
+export function Viewer({ plan, blockFrame, catalog, details, fitKey, vehicle, onPick }) {
+  const workspace=useWorkspace()
+  const pointer=useRef(null)
   const container = useRef(null)
   const viewer = useRef(null)
   const [activeSide, setActiveSide] = useState('')
@@ -168,13 +172,13 @@ export function Viewer({ plan, blockFrame, catalog, details, fitKey }) {
     const view = viewer.current
     if (!view?.bounds || view.bounds.isEmpty()) return
     const fitBounds = view.bounds.clone()
-    if (!side && view.ground.userData.bounds) fitBounds.union(view.ground.userData.bounds)
+    if (!side && !view.pickers && view.ground.userData.bounds) fitBounds.union(view.ground.userData.bounds)
     const center = fitBounds.getCenter(new THREE.Vector3())
     const radius = Math.max(fitBounds.getSize(new THREE.Vector3()).length() / 2, 0.75)
     const angle = Math.min(Math.tan(view.camera.fov * Math.PI / 360), Math.tan(view.camera.fov * Math.PI / 360) * view.camera.aspect)
     view.controls.target.copy(center)
     view.camera.up.set(...(side?.up ?? [0, 1, 0]))
-    view.camera.position.copy(center).addScaledVector(new THREE.Vector3(...(side?.direction ?? [1, 0.72, 1.1])).normalize(), radius / angle * 1.08)
+    view.camera.position.copy(center).addScaledVector(new THREE.Vector3(...(side?.direction ?? [1, 0.72, 1.1])).normalize(), radius / angle * (view.pickers?1.24:1.08))
     view.fitted = true
     setActiveSide(side?.id ?? '')
     view.controls.update()
@@ -198,6 +202,9 @@ export function Viewer({ plan, blockFrame, catalog, details, fitKey }) {
     const scale = new THREE.Vector3()
     const translation = new THREE.Vector3()
     const bounds = new THREE.Box3()
+    view.pickers=vehicle?addVehicle(view.model,bounds,vehicle,{
+      library:catalog,live:()=>live,render:view.render,warn:setTextureWarning,dispose
+    }):null
     const corner = new THREE.Vector3()
     for (const [material, meshes] of batches) {
       const count = meshes.reduce((sum, mesh) => sum + mesh.boxes.length * mesh.positions.length, 0)
@@ -292,11 +299,13 @@ export function Viewer({ plan, blockFrame, catalog, details, fitKey }) {
     view.guides.userData.reference = null
     view.bounds = blockFrame && singleBlock ? referenceFrame(view.guides) : bounds
     dispose(view.ground); view.ground.clear(); view.ground.userData.bounds = null
-    groundCompass(view.ground, view.bounds)
-    if (!view.fitted || view.fitKey!==fitKey) { fit();view.fitKey=fitKey }
+    groundCompass(view.ground, view.bounds, !!vehicle)
+    if (!view.fitted || view.fitKey!==fitKey || (vehicle&&size.length()>view.fittedSize*1.35)) {
+      fit();view.fitKey=fitKey;view.fittedSize=size.length()
+    }
     view.render()
     return () => { live = false }
-  }, [plan, blockFrame, catalog,fitKey])
+  }, [plan, blockFrame, catalog,fitKey,vehicle])
 
   const hasDetails = !!details
   return <div className={`viewer-with-sides${hasDetails ? ' has-details' : ''}`}>
@@ -307,19 +316,27 @@ export function Viewer({ plan, blockFrame, catalog, details, fitKey }) {
       </div>
       <button type="button" className="fit3d" aria-label="3D einpassen" onClick={() => fit()}>Einpassen</button>
     </aside>
-    <div className="viewer" ref={container}>
+    <div className="viewer" ref={container}
+      onPointerDown={e=>{pointer.current=[e.clientX,e.clientY]}}
+      onClick={e=>{
+        const start=pointer.current
+        if(onPick&&start&&viewer.current&&Math.hypot(e.clientX-start[0],e.clientY-start[1])<5)
+          pickVehicle(e,viewer.current,onPick)
+      }}>
       {!hasDetails && error && <p className="preview-error" role="status">{error}</p>}
       {!hasDetails && textureWarning && <p className="texture-warning" role="status">{textureWarning}</p>}
     </div>
     {hasDetails && <aside className="preview-hud preview-hud-right" aria-label="3D-Informationen">
       {details}
       {error && <p className="preview-error" role="status">{error}</p>}
-      {textureWarning && <p className="texture-warning" role="status">{textureWarning}</p>}
+      {textureWarning && (vehicle?<button className="vehicle-textures" type="button" title={textureWarning}
+        onClick={()=>workspace.openPanel('materials')}>Fehlende Ressourcen · Materialien öffnen</button>
+        :<p className="texture-warning" role="status">{textureWarning}</p>)}
     </aside>}
   </div>
 }
 
-export default function Preview({ mode, document, library, selected, previewMode, onMode, collapsed, onToggle, materials, onDiagnostics }) {
+export default function Preview({ mode, document, library, selected, previewMode, onMode, collapsed, onToggle, materials, onDiagnostics, vehicle }) {
   const { catalog } = useWorkspace()
   const [showMaterials,setShowMaterials] = useState(false)
   const runner = useRef(null)
@@ -338,6 +355,7 @@ export default function Preview({ mode, document, library, selected, previewMode
     ...document, graph: { ...document.graph, nodes: document.graph.nodes.map(({ x, y, ...node }) => node) }
   }), [document])
   useEffect(() => {
+    if(vehicle)return
     const instance = createPreviewRunner(() => new Worker(new URL('./preview.worker.js', import.meta.url), { type: 'module' }), data => {
       if (data.id !== sequence.current) return
       diagnosticsCallback.current?.(data.diagnostics || [])
@@ -345,9 +363,10 @@ export default function Preview({ mode, document, library, selected, previewMode
     })
     runner.current = instance
     return () => { instance.dispose(); if (runner.current === instance) runner.current = null }
-  }, [])
+  }, [!!vehicle])
 
   useEffect(() => {
+    if(vehicle)return
     const id = ++sequence.current
     runner.current?.cancel()
     if (missingSelection) {
@@ -359,7 +378,7 @@ export default function Preview({ mode, document, library, selected, previewMode
       runner.current?.submit({ id, mode, document: latest.current, library, selected: target, materials,viewKey:`${mode}:${document.id || document.graph.nodes.find(node=>node.resultType)?.id || document.name || "graph"}:${target}` })
     }, 130)
     return () => clearTimeout(timer)
-  }, [mode, content, library, target, missingSelection, materials, retry])
+  }, [mode, content, library, target, missingSelection, materials, retry, !!vehicle])
 
 
   const noun = mode === 'building' ? 'Platzierungen' : 'Rasterzellen'
@@ -374,7 +393,9 @@ export default function Preview({ mode, document, library, selected, previewMode
       <button type="button" aria-expanded={!collapsed} aria-controls={`${mode}-preview`} aria-label={collapsed ? '3D-Vorschau ausklappen' : '3D-Vorschau einklappen'} onClick={onToggle}>{collapsed ? '▸' : '▾'}</button>
     </div></div>
     <div id={`${mode}-preview`} className="preview-body" hidden={collapsed}>
-    <Viewer plan={texturedPlan} fitKey={result.viewKey} blockFrame={blockFrame} catalog={catalog} details={<>
+    <Viewer plan={vehicle?null:texturedPlan} vehicle={vehicle?.scene} onPick={vehicle?.pick}
+      fitKey={vehicle?.fitKey??result.viewKey} blockFrame={!vehicle&&blockFrame} catalog={catalog} details={<>
+    {vehicle?vehicle.details:<>
     <div className="preview-meta" role="status">
       {result.error ? <><strong>{result.plan ? 'Letzter gültiger Stand' : 'Vorschau wartet auf einen gültigen Graphen'}</strong><br />{result.error}</>
         : result.pending ? 'Vorschau wird berechnet …'
@@ -384,10 +405,12 @@ export default function Preview({ mode, document, library, selected, previewMode
     {result.error && <button type="button" onClick={() => setRetry(value => value + 1)}>Vorschau neu laden</button>}
     {result.plan?.value && <p className="preview-meta">{result.plan.value}</p>}
     {result.plan?.warnings?.map((warning, index) => <p className="preview-meta" key={index}>{warning}</p>)}
+    </>}
     <div className="axis-legend" aria-label="Koordinatenachsen"><span style={{color:axisColors.x}}>West (−X) · Ost (+X)</span><span style={{color:axisColors.y}}>Unten (−Y) · Oben (+Y)</span><span style={{color:axisColors.z}}>Nord (−Z) · Süd (+Z)</span>
-      {blockFrame && <span>Rahmen: 16 hB · lange Marke: 8 hB · kurze Marken: 4 / 12 hB</span>}</div>
+      {!vehicle&&blockFrame && <span>Rahmen: 16 hB · lange Marke: 8 hB · kurze Marken: 4 / 12 hB</span>}</div>
     <p className="preview-meta">Ziel: <strong>{previewMode === 'selected' ? 'Selektiert' : 'Graph'}</strong></p>
-    <button type="button" disabled={!result.plan || result.pending || Boolean(result.error)} onClick={() => setShowMaterials(true)}>Materialbedarf …</button>
+    {vehicle?<button type="button" onClick={vehicle.exportFile}>Materialbedarf …</button>
+      :<button type="button" disabled={!result.plan || result.pending || Boolean(result.error)} onClick={() => setShowMaterials(true)}>Materialbedarf …</button>}
     </>} />
     </div>
     {showMaterials && result.plan && !result.pending && !result.error && <MaterialDialog plan={result.plan} target={previewMode === 'selected' ? 'Selektiert' : 'Graph'} onClose={() => setShowMaterials(false)} />}
