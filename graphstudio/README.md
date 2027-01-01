@@ -2,7 +2,7 @@
 
 Gemeinsamer Browsereditor für Copycat-Formen, Gebäude, Sublevel-Fahrzeuge und Lua-Programme für CC:Tweaked. Der Copycat-Fachkern **0.6.5** ist auf Commit `67c1852a969595221340ace78bbb37f8ed23c1fe` festgelegt. Lua-Erzeugung ist experimentell.
 
-[GraphStudio öffnen](https://teutonstudio.github.io/.github/copycat/?editor=graph) · [Sublevel-Designer](https://teutonstudio.github.io/.github/copycat/?editor=graph&result=sublevel) · [Veröffentlichter Build](https://github.com/TeutonStudio/.github/releases/tag/graphstudio-2027-01-01)
+[GraphStudio öffnen](https://teutonstudio.github.io/.github/copycat/?editor=graph) · [Sublevel-Designer](https://teutonstudio.github.io/.github/copycat/?editor=graph&result=sublevel) · [Veröffentlichter Build](https://github.com/TeutonStudio/.github/releases/tag/graphstudio-2027-01-01.2)
 
 ## Starten und prüfen
 

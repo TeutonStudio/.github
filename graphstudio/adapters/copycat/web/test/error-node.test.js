@@ -9,8 +9,9 @@ import {insertSavedReference,groupViews} from '../src/reference-groups.js'
 import {checkDiagnostics,compileStudio,resultOf,exportGeometry,importLuaProjectCard,selectSublevel} from '../src/studio-graph.js'
 import {syntaxErrorParams,parseLua} from '../src/lua-syntax.js'
 import {graphPack} from '../src/graph-pack.js'
-import {emptyProject,solve,extract} from '../src/sublevel/engine.js'
-import {operator} from '../src/sublevel/block-graph.js'
+import {emptyProject,solve,extract,checkProject} from '../src/sublevel/engine.js'
+import {operator,output,accepts,wire as connectBlock,sideHandle} from '../src/sublevel/block-graph.js'
+import {defaultOutputs,setErrorSeverity,standaloneProject,vehicleEntries} from '../src/sublevel/workbench.js'
 import {newBlock} from '../src/sublevel/catalog.js'
 import {blueprint,controlFile} from '../src/sublevel/export.js'
 
@@ -156,4 +157,85 @@ test('an explicitly selected error node follows the extracted assembly and is op
   assert.match(solve(project).failures.get(id)[0],/Eingang sollte/)
   project.functions.MitPrüfung.nodes=project.functions.MitPrüfung.nodes.filter(n=>n.kind!=='ERROR')
   assert.deepEqual(solve(project).errors,[])
+})
+
+test('Fehler accepts assemblies in both modes and disconnects only its disappearing output',()=>{
+  const entry=vehicleEntries.find(e=>e.kind==='VEHICLE_ERROR')
+  assert.deepEqual(entry.preview.ports.map(p=>[p.name,p.types[0]]),[['Baugruppe','VEHICLE_BLOCK'],['Fehler wenn','BOOLEAN']])
+  const p=assembly(),err=operator('ERROR','Prüfung',{},{when:true,message})
+  const reader=operator('BLOCK_SIDE','Seite'),row=operator('BLOCK_ROW','Reihe',{side:'Seite'})
+  p.nodes[0].args.Eingang=2
+  p.nodes.push(err,reader,row,operator('COUNT','Zahl'))
+  assert.equal(err.severity,'fatal')
+  delete err.severity // legacy project
+  assert.equal(output(err),null)
+  assert.equal(accepts(p,'Zahl',err.id,'block'),false)
+  assert.equal(accepts(p,reader.id,err.id,'block'),false)
+  assert.equal(accepts(p,'Achse',err.id,'block',sideHandle('east')),false)
+  connectBlock(p,p,err.id,'block','Achse')
+  assert.equal(accepts(p,err.id,reader.id,'block'),false)
+  p.outputs=['Achse']
+  assert.deepEqual(solve(p).errors,[message])
+  setErrorSeverity(p,err,'warning')
+  assert.equal(output(err),'Block')
+  for(const n of [reader,row])connectBlock(p,p,n.id,'block',err.id)
+  assert.equal(accepts(p,row.id,err.id,'block'),false)
+  p.outputs=[err.id,'Achse']
+  setErrorSeverity(p,err,'fatal')
+  assert.deepEqual(p.outputs,['Achse'])
+  assert.deepEqual(row.inputs,{side:'Seite'})
+  assert.deepEqual(reader.inputs,{})
+  assert.deepEqual(err.inputs,{block:'Achse'})
+  err.when=false
+  assert.equal(solve(p).cells.length,1)
+  err.severity='other'
+  assert.throws(()=>checkProject(p),/Ungültiger Blockoperator/)
+})
+
+test('an acceptable error passes the entire assembly through once and keeps exports available',()=>{
+  const d=selectSublevel(newCard()),p=d.studio.sublevel=emptyProject()
+  const block=newBlock('Pult','aeroworks:control_desk','south')
+  block.outputSide='east'
+  const row=operator('BLOCK_ROW','Reihe',{block:block.id,side:block.id},{count:3})
+  const err=operator('ERROR','Prüfung',{block:row.id},{severity:'warning',message,conditionSource:'flag'})
+  p.nodes=[block,row,err,operator('BLOCK_SIDE','Seite',{block:err.id},{side:'east'})]
+  assert.deepEqual(defaultOutputs(p),[err.id])
+  const saved=roundTrip(d).studio.sublevel
+  assert.deepEqual(saved.nodes[2],err)
+  const frozen=standaloneProject(saved,()=>true)
+  for(const r of [solve(saved,'',{},()=>true),solve(frozen)]){
+    assert.deepEqual(r.errors,[])
+    assert.deepEqual(r.warnings,[message])
+    assert.deepEqual(r.notices.get(err.id),[message])
+    assert.equal(r.failures.size,0)
+    assert.equal(r.assembly.sizes[err.id],3)
+    assert.deepEqual(r.available.Seite.side.cell.at,[2,0,0])
+    assert.equal(blueprint(saved,r,'create').blocks.length,3)
+    assert.equal(blueprint(saved,r,'sable').sub_levels[0].blocks.length,3)
+    assert.equal(controlFile(saved,r).blocks.length,3)
+  }
+  assert.match(solve(saved).errors.join(),/Graphkarte/)
+  const ok=solve(saved,'',{},()=>false)
+  assert.deepEqual(ok.warnings,[])
+  assert.equal(ok.cells.length,3)
+  saved.outputs=[]
+  assert.deepEqual(solve(saved).errors,[])
+  assert.equal(solve(saved).cells.length,0)
+})
+
+test('only checks attached to the active branch report, including inside function calls',()=>{
+  const p=assembly(),f=p.functions.Welle
+  const [shaft,err]=f.nodes
+  err.inputs.block=shaft.id
+  const branch=operator('BLOCK_IF','Wahl',{yes:'w',no:'Ersatz'},{when:false})
+  f.nodes.push(newBlock('Ersatz','minecraft:iron_block'),branch)
+  assert.deepEqual(solve(p).errors,[])
+  branch.when=true
+  assert.deepEqual(solve(p).errors,['Achse · Welle · '+message])
+  setErrorSeverity(f,err,'warning')
+  connectBlock(f,p,branch.id,'yes',err.id)
+  assert.deepEqual(solve(p).notices.get('Achse'),['Achse · Welle · '+message])
+  branch.when=false
+  assert.deepEqual(solve(p).warnings,[])
+  assert.equal(solve(p).cells[0].block,'minecraft:iron_block')
 })

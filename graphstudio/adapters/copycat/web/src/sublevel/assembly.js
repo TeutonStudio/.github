@@ -83,7 +83,7 @@ function baseShape(id,item){
   for(const cell of item.blocks)cell.members=[id]
   return {blocks:item.blocks,pending:item.pending,aux:item.aux,refs}
 }
-function connect(a,b,A,B,n,placements,report){
+function connect(a,b,A,B,n,report){
   const pin=n.fixed&&n.placement
   const candidates=pin?rotations.filter(r=>r.face.east===pin.east&&r.face.up===pin.up):
     n.rotate===false||n.fixed?[identity]:
@@ -104,23 +104,64 @@ function connect(a,b,A,B,n,placements,report){
     report('Keine zulässige Drehung für diese Blockseiten')
     fallback={r:identity,offset:sub(target,B.cell.at)}
   }
-  placements[n.id]={east:fallback.r.face.east,up:fallback.r.face.up,offset:fallback.offset}
   transform(b,fallback.r,fallback.offset,fallback.states)
   a.pending.push({a:A,b:B,main:true})
-  return combine(a,b)
+  combine(a,b)
+  return {east:fallback.r.face.east,up:fallback.r.face.up,offset:fallback.offset}
+}
+
+// Walk from consumers back to their sources before placing any blocks. A
+// source shared by both branches stays live if any active consumer needs it.
+export function planBranches(nodes,condition){
+  const choices=new Map(),skipped=new Set(),problems=new Map()
+  if(![...nodes.values()].some(n=>n.kind==='BLOCK_IF'))return {choices,skipped,problems}
+  const visiting=new Set(),ordered=new Map(),needed=new Set(nodes.keys())
+  function visit(n){
+    if(!n||ordered.has(n))return
+    if(visiting.has(n))throw Error('Kreis im Blockgraphen bei '+n.id)
+    visiting.add(n)
+    const sources=[]
+    for(const [key,id] of Object.entries(n.inputs||{})){
+      const from=nodes.get(id)
+      visit(from)
+      // Reading a face must never activate its block on the other branch.
+      if(n.kind==='BLOCK_SIDE'||directSide(from,n,key))continue
+      needed.delete(id)
+      sources.push(id)
+    }
+    visiting.delete(n)
+    ordered.set(n,sources)
+  }
+  for(const n of nodes.values())visit(n)
+  for(const [n,sources] of [...ordered].reverse()){
+    if(!needed.has(n.id)){skipped.add(n.id);continue}
+    if(n.kind==='BLOCK_IF'){
+      try{
+        const key=condition(n)?'yes':'no'
+        choices.set(n.id,key)
+        needed.add(n.inputs[key])
+      }catch(error){problems.set(n,error.message)}
+    }else{
+      for(const id of sources)needed.add(id)
+    }
+  }
+  return {choices,skipped,problems}
 }
 
 // Evaluate typed block values separately from placement. Only terminal block
 // values enter the world. Side readers never add or consume physical blocks.
-export function assemble(def,row,path,{functions,number,readCount,enabled,errors,disabled,positions,spend}){
-  const nodes=new Map(def.nodes.map(n=>[n.id,n]))
+export function assemble(def,row,path,{functions,number,readCount,enabled,nodes,plan,place,errors,disabled,positions,spend}){
   const active=new Set(),cache=new Map(),used=new Set(),consumed=new Set()
   const diagnostics=new Set(),trees={},sizes={},occurrences={},placements={},sideCounts={}
   const report=(n,msg)=>{diagnostics.add(n.id);errors.push(path+(n.label||operation(n)?.title||n.id)+' · '+msg)}
+  const {choices,skipped,problems}=plan
+  for(const [n,message] of problems)report(n,message)
   for(const n of def.nodes){
+    if(skipped.has(n.id))continue
     for(const [key,label] of Object.entries(inputs(n))){
       const id=n.inputs[key]
-      if(!id&&key==='count')continue
+      if(n.kind==='BLOCK_IF')consumed.add(id)
+      if(!id&&(key==='count'||n.kind==='ERROR'))continue
       const from=nodes.get(id)
       if(directSide(from,n,key)&&inputSide(from,n,key)){
         if(!sideOutputs(from,{functions}).includes(inputSide(from,n,key)))report(n,label+' · Ungültige Blockseite oder fehlender Funktionsanschluss')
@@ -135,7 +176,7 @@ export function assemble(def,row,path,{functions,number,readCount,enabled,errors
     if(cache.has(id))return cache.get(id)
     if(active.has(id))throw Error('Kreis im Blockgraphen bei '+id)
     const n=nodes.get(id)
-    if(!n||diagnostics.has(id))return null
+    if(!n||skipped.has(id)||diagnostics.has(id))return null
     active.add(id)
     const a=n.inputs||{}
     const get=key=>evaluate(a[key])
@@ -149,6 +190,10 @@ export function assemble(def,row,path,{functions,number,readCount,enabled,errors
     }
     const locate=(shape,key,blockKey)=>{
       const from=nodes.get(a[key])
+      if(skipped.has(from.id)){
+        report(n,inputs(n)[key]+' ist im gewählten Zweig nicht verfügbar')
+        return null
+      }
       const s=directSide(from,n,key)?{id:from.id,via:from.id,port:inputSide(from,n,key)}:get(key)
       if(!s)return null
       if(!leaves(def,a[blockKey]).some(b=>b.id===s.id)){
@@ -164,7 +209,9 @@ export function assemble(def,row,path,{functions,number,readCount,enabled,errors
       return found
     }
     let value
-    if(!operation(n))value=baseShape(id,row.get(id))
+    if(!operation(n))value=baseShape(id,place(id))
+    else if(n.kind==='BLOCK_IF')value=take(choices.get(id))
+    else if(n.kind==='ERROR')value=take('block')
     else if(n.kind==='BLOCK_SIDE'){
       const source=sourceOfSide(def,n)
       if(!source)report(n,'Ursprungsblock auswählen')
@@ -200,13 +247,25 @@ export function assemble(def,row,path,{functions,number,readCount,enabled,errors
         }
       }
     }else if(n.kind==='BLOCK_JOIN'){
-      const left=take('left'),right=take('right')
-      if(left&&right){
-        const A=locate(left,'sideA','left'),B=locate(right,'sideB','right')
-        value=left
-        if(A&&B&&enabled(n)){
-          unique(right,new Set(left.blocks.map(c=>c.path)),path,id)
-          value=connect(left,right,A,B,n,placements,msg=>report(n,msg))
+      const first=take('left'),second=take('right'),third=n.blockCount===3?take('blockC'):null
+      if(first&&second){
+        const start=locate(first,'sideA','left'),inlet=locate(second,'sideB','right')
+        value=first
+        if(start&&inlet&&enabled(n)){
+          const paths=new Set(first.blocks.map(c=>c.path))
+          unique(second,paths,path,id)
+          placements[id]=connect(first,second,start,inlet,n,msg=>report(n,msg))
+          if(third){
+            // Look up the outgoing face on the transformed second operand
+            // alone, even if the first and second use the same template.
+            const outlet=locate(second,'sideBOut','right'),end=locate(third,'sideC','blockC')
+            if(outlet&&outlet.cell===inlet.cell&&outlet.side===inlet.side)
+              report(n,'Für Seite 2 und Seite 3 unterschiedliche Flächen von Block 2 wählen')
+            else if(outlet&&end){
+              unique(third,paths,path,id+'[3]')
+              connect(first,third,outlet,end,{rotate:n.rotate},msg=>report(n,'Block 3 · '+msg))
+            }
+          }
         }
       }
     }
@@ -251,12 +310,12 @@ export function assemble(def,row,path,{functions,number,readCount,enabled,errors
     }
     if(!path){
       sizes[id]=cache.get(id)?.blocks?.length||0
-      if(!blocks.length&&n.kind!=='COUNT'&&!diagnostics.has(id))disabled.add(id)
+      if(!blocks.length&&n.kind!=='COUNT'&&n.kind!=='ERROR'&&!diagnostics.has(id))disabled.add(id)
       if(blocks.length)positions[id]=blocks[0].at
       trees[id]=blocks
       occurrences[id]??=refs.map(r=>r.ports)
     }
     row.set(id,{blocks,ports,copies:refs.map(r=>r.ports)})
   }
-  return {...result,trees,sizes,occurrences,diagnostics,placements}
+  return {...result,trees,sizes,occurrences,diagnostics,placements,skipped}
 }

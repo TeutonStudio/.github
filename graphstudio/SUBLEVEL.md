@@ -6,7 +6,7 @@
 
 Wähle am Ergebnisknoten **Ausgabetyp → Sublevel** oder klicke in der Werkzeugleiste auf **Sublevel**. Lua-, Copycat- und Blockknoten liegen gemeinsam auf der Graphkarte. Der Inspektor und die 3D-Vorschau bleiben am gewohnten Platz.
 
-Über **+ Knoten → Sublevel · Blöcke** findest du die sechs Knoten für Fahrzeuge und ihre Prüfungen. Die Suche erfasst alle Katalogseiten. Wähle einen Knoten aus und ziehe ihn auf die Karte oder füge ihn mit dem Knopf unten rechts ein. Bei **Block** wählst du anschließend ein Bauteil. Für die Beispiele klicke auf eine freie Stelle der Karte oder auf das Sublevel-Ergebnis.
+Über **+ Knoten → Sublevel · Blöcke** findest du die Knoten für Fahrzeuge und ihre Prüfungen. Die Suche erfasst alle Katalogseiten. Wähle einen Knoten aus und ziehe ihn auf die Karte oder füge ihn mit dem Knopf unten rechts ein. Bei **Block** wählst du anschließend ein Bauteil. Für die Beispiele klicke auf eine freie Stelle der Karte oder auf das Sublevel-Ergebnis.
 
 - **Wellenstrecke** zeigt, wie ein Motor, eine veränderbare Reihe aus vier Wellen und ein Getriebe verbunden sind. Die Einpassen-Schaltfläche unten links auf der Graphkarte zeigt alle Anschlüsse. Im Vorschaufenster zeigt **Graph** das Ergebnis und **Selektiert** die gewählte Baugruppe.
 - **Kettenbohrer laden** öffnet die Konstruktion aus TerrA mit 43 Fahrzeugblöcken und sieben Teilen des Bohrkopfs. Die beiden Ketten rufen dieselbe Funktion auf. Der Kreativmotor bleibt erhalten. Der Bohrer enthält die Pultbelegung der Vorlage und keinen erfundenen Fahrcode.
@@ -20,10 +20,11 @@ Wähle am Ergebnisknoten **Ausgabetyp → Sublevel** oder klicke in der Werkzeug
 | --- | --- | --- | --- |
 | **Block** | – | Block und 0 bis 6 Seiten | Über **+ Block** ein Bauteil auswählen. Im Inspektor unter **Anbauen** die benötigten Seitenausgänge aktivieren. |
 | **Blockseite** | Block | Seite | Eine weitere Fläche oder ein bestimmtes Exemplar auswählen. Bei einer Baugruppe zuerst den Ursprungsblock wählen. |
-| **Block aneinander** | Block A, Seite A, Block B, Seite B | Block | A bleibt stehen. B wird so gedreht und verschoben, dass die beiden Flächen aneinanderliegen. |
+| **Block aneinander** | 2 Blöcke und 2 Seiten oder 3 Blöcke und 4 Seiten | Block | Die Anzahl im Inspektor wählen. Bei drei Blöcken hat der mittlere zwei unabhängige Anbauseiten. |
 | **Blockreihe** | Block, Seite, Anzahl | Block | Die Anzahl schließt das Original ein. Optional im Inspektor **Bei 0 die Reihe auslassen** aktivieren. |
+| **Wenn … dann … sonst** | Wenn wahr, Bedingung, Wenn falsch | Block | Im Modus **Sublevel** zwischen zwei Blöcken oder Baugruppen wählen. |
 | **Anzahl** | – | Anzahl | Eine Zahl für mehrere Reihen, Gruppeneingänge, Vergleiche und Rechnungen verwenden. |
-| **Fehler** | Wahrheitswert auf der Graphkarte oder lokaler Ausdruck | – | Bei wahr den Aufbau abbrechen und eine eigene Fehlermeldung anzeigen. |
+| **Fehler** | Baugruppe (optional), Fehler wenn | Baugruppe bei **Akzeptabler Fehler** | Im Inspektor den Schweregrad wählen. Ein Wahrheitswert oder lokaler Ausdruck steuert die Meldung. |
 
 Der türkisfarbene Blockausgang bleibt immer sichtbar. Unter **Inspektor → Anbauen** kannst du jede Seite einzeln ankreuzen. **Alle** schaltet die sechs gelben Ausgänge frei. **Keine** blendet sie aus. Bei Funktionsaufrufen kannst du aus den freigegebenen Anschlüssen wählen.
 
@@ -35,17 +36,38 @@ Der türkisfarbene Blockausgang bleibt immer sichtbar. Unter **Inspektor → Anb
 
 Der Eingang **Blöcke** am Ergebnisknoten übernimmt automatisch alle freien Blockausgänge. Ziehst du selbst eine Leitung zu diesem Eingang, wählst du den auszugebenden Zweig. Weitere Leitungen nehmen zusätzliche Zweige auf. Über **Alle freien Blockausgänge übernehmen** im Ergebnisinspektor stellst du die automatische Auswahl wieder her. **Pultprogramm** bleibt der Anschluss für Lua.
 
+### Zwei oder drei Blöcke aneinanderfügen
+
+Wähle **Block aneinander → Inspektor → Anzahl der Blöcke**. Bei `2` bleibt Block 1 stehen. Graphstudio setzt die gewählte Seite von Block 2 an die gewählte Seite von Block 1. Bei `3` erscheinen alle sieben Eingänge in dieser Reihenfolge.
+
+**Block 1 · Seite 1 · Seite 2 · Block 2 · Seite 3 · Seite 4 · Block 3**
+
+Aktiviere am mittleren Block unter **Anbauen** zwei Flächen. Verbinde **Seite 2** mit der Fläche für Block 1 und **Seite 3** mit der Fläche für Block 3. **Seite 4** kommt von Block 3. Für eine Ecke wählst du zum Beispiel am mittleren Block West und Süd. Beide Flächen drehen sich mit dem Block.
+
+Du kannst auch zwei oder drei Blöcke mit **Umschalt + Klick** markieren und **+ Block aneinander** wählen. Beim Wechsel von `3` auf `2` trennt Graphstudio nur **Seite 3**, **Seite 4** und **Block 3**. Die Quellknoten bleiben erhalten. **Rückgängig** stellt die drei Eingänge samt Leitungen wieder her.
+
 ### Eine Wellenstrecke konstruieren
 
 1. Setze mit **+ Block** einen Kreativmotor, eine Welle und ein Getriebe. Jeder Block hat einen eigenen Knoten.
 2. Stelle den Seitenausgang der Welle auf **Ost**. Klicke mit ausgewählter Welle auf **+ Blockreihe**. Gib als Anzahl `4` ein.
 3. Wähle am Motor **Ost**. Markiere den Motor und mit **Umschalt + Klick** die Reihe. **+ Block aneinander** verbindet die Eingaben. Die Reihe erhält einen eigenen Seitenknoten. Wähle dort für die Welle **West**. Die erste Welle liegt nun am Motor.
-4. Stelle das Getriebe auf **West**. Wähle die Ausgabe von **Block aneinander** und mit **Umschalt + Klick** das Getriebe. Klicke erneut **+ Block aneinander**. Wähle am Seitenknoten der Baugruppe die **Welle** als Ursprungsblock und **Ost** als Seite. Alternativ kannst du die Ostseite direkt vom ursprünglichen Wellenknoten holen.
+4. Stelle das Getriebe auf **West**. Wähle den Verbinder und erhöhe **Anzahl der Blöcke** auf `3`. Wähle für **Seite 3** die Ostseite der Welle, für **Seite 4** die Westseite des Getriebes und für **Block 3** das Getriebe. Es sitzt jetzt am anderen Ende der Wellenreihe.
 5. Ändere die Anzahl von `4` auf `1`. Es bleiben Motor, eine Welle und Getriebe. Mit `6` siehst du insgesamt acht Blöcke. Der violette Eingang akzeptiert eine separate **Anzahl** oder einen vorhandenen Zahlenoperator mit einem statischen Ergebnis vom Typ **Anzahl** oder **Ganzzahl**. Ohne Leitung gilt der Wert im Reihenknoten.
 
-Bei einer Baugruppe entspricht der Abstand zweier Kopien ihrer gesamten Ausdehnung in Reihenrichtung. Ein Verbinder nimmt auf beiden Seiten auch bereits verbundene Gruppen an. Die ausgewählte Fläche dreht sich mit ihrer Gruppe. Bei wiederholten Blöcken wird standardmäßig das äußerste Exemplar in Seitenrichtung verwendet. Über **Exemplar** am Seitenknoten kannst du ein bestimmtes wählen.
+Bei einer Baugruppe entspricht der Abstand zweier Kopien ihrer gesamten Ausdehnung in Reihenrichtung. Jeder Blockeingang eines Verbinders nimmt auch bereits verbundene Gruppen an. Die ausgewählte Fläche dreht sich mit ihrer Gruppe. Bei wiederholten Blöcken wird standardmäßig das äußerste Exemplar in Seitenrichtung verwendet. Über **Exemplar** am Seitenknoten kannst du ein bestimmtes wählen.
 
-Klicke in der 3D-Vorschau auf eine Fläche am Modell. **+ Anbauen** verbindet die passenden Seiten automatisch. Eine bisher ausgeblendete Seite wird beim Anbauen zusätzlich aktiviert. Bereits verbundene Flächen bleiben erhalten. Für ein bestimmtes Exemplar einer Reihe erzeugt Graphstudio bei Bedarf einen eigenen Seitenknoten. Die gelbe Markierung zeigt die gewählte Fläche. Die Option **Block B automatisch drehen** im Verbinder berücksichtigt die erlaubten Blockzustände. Falls keine zulässige Drehung möglich ist, weist Graphstudio darauf hin. Bei ausgeschalteter Automatik bleibt die Orientierung von B erhalten. **Lage von B fixieren** hält die aktuelle Drehung und Verschiebung fest. Eine Kollision sperrt den Export.
+Klicke in der 3D-Vorschau auf eine Fläche am Modell. **+ Anbauen** verbindet die passenden Seiten automatisch. Eine bisher ausgeblendete Seite wird beim Anbauen zusätzlich aktiviert. Bereits verbundene Flächen bleiben erhalten. Für ein bestimmtes Exemplar einer Reihe erzeugt Graphstudio bei Bedarf einen eigenen Seitenknoten. Die gelbe Markierung zeigt die gewählte Fläche.
+
+Die automatische Drehung gilt für Block 2 und gegebenenfalls Block 3. Falls keine zulässige Drehung möglich ist, weist Graphstudio darauf hin. Bei ausgeschalteter Automatik behalten die Blöcke ihre Orientierung. **Lage von Block 2 fixieren** hält die aktuelle Drehung und Verschiebung von Block 2 fest. Eine Kollision sperrt den Export.
+
+### Zwischen zwei Baugruppen umschalten
+
+1. Wähle **+ Knoten → Wenn … dann … sonst → Modus → Sublevel**. Auf einer Sublevel-Karte ist dieser Modus vorausgewählt.
+2. Verbinde die Kette mit fünf Laufrollen und zwei Antriebsrädern mit **Wenn wahr**. Verbinde die beiden direkt aneinandergebauten Antriebsräder mit **Wenn falsch**. Beide Varianten dürfen dieselbe Radvorlage verwenden.
+3. Schalte **Bedingung** im Knoten zwischen **Wahr** und **Falsch** um. Du kannst auch einen Wahrheitswert oder Zahlenvergleich aus der Graphkarte verbinden. Für einen lokalen Parameter wie `Länge` trägst du im Inspektor unter **Wert oder Ausdruck** zum Beispiel `=Länge > 2` ein.
+4. Verwende den Ausgang **Block** am Ergebnis oder baue damit weiter. Nur der gewählte Zweig erscheint in der Vorschau, im Materialbedarf und im Bauplan.
+
+Mit **Umschalt + Klick** kannst du beide Baugruppen vor dem Einfügen auswählen. **+ Wenn … dann … sonst** verbindet die erste mit **Wenn wahr** und die zweite mit **Wenn falsch**.
 
 ### Kettenradreihe mit veränderlicher Länge
 
@@ -92,9 +114,14 @@ Ein Funktionsautor kann über **+ Knoten** nach **Fehler** suchen. Bestehende Fu
 
 Öffne die Baugruppe per Doppelklick und lege unter **Parameter und Anschlüsse** den Parameter `Eingang` mit dem Standardwert `2` an. Füge **+ Fehler** ein. Trage bei **Fehler wenn** den Ausdruck `=Eingang < 2` ein und bei **Fehlermeldung** den Text `Eingang sollte 2 oder größer sein`.
 
-Der Knoten braucht keine Leitung zum Blockausgang. Die Prüfung läuft vor dem Aufbau bei jedem aktiven Aufruf. Bei `1` markiert Graphstudio den betroffenen Aufruf und zeigt den Text im Inspektor. Bei `2` ist der Aufruf gültig. Eine leere Bedingung lässt die Prüfung aus. Mehrere Fehlerknoten können unterschiedliche Argumente prüfen. Bei einer Wiederholung zeigt die Meldung auch die Nummer des betroffenen Durchlaufs.
+Verbinde den türkisfarbenen Ausgang eines Blocks, einer Reihe oder einer Funktion mit **Baugruppe**. Wenn du zuerst den Quellknoten markierst und dann **+ Fehler** wählst, legt Graphstudio diese Leitung für dich an. Ohne diese Leitung prüft der Knoten weiterhin jeden aktiven Aufruf. Eine leere Bedingung lässt die Prüfung aus.
 
-Eine abgewiesene Baugruppe liefert keine Blöcke oder Anschlüsse. Die Ausgabe des betroffenen Fahrzeugs als Create-Bauplan, Sable-Bauplan und Steuerungsdatei bleibt bis zur Korrektur gesperrt. Den Entwurf kannst du weiter bearbeiten und als JSON speichern.
+Unter **Inspektor → Schweregrad** wählst du, was bei einer wahren Bedingung passiert.
+
+- **Gravierender Fehler** ist die Voreinstellung. Bei `1` bricht Graphstudio den Aufruf ab und sperrt die Baupläne und die Steuerungsdatei. Der Fehlerknoten hat keinen Ausgang. Bei `2` bleibt die ursprüngliche Baugruppe verfügbar.
+- **Akzeptabler Fehler** zeigt bei `1` einen gelben Hinweis. Der Ausgang **Baugruppe** gibt die Eingabe bei beiden Werten unverändert weiter. Du kannst ihn zum Beispiel mit einer **Blockreihe** oder dem Ergebnis verbinden. Der Hinweis lässt den Export zu.
+
+Der Wechsel zu **Gravierender Fehler** trennt die Leitungen am Ausgang des Fehlerknotens. **Rückgängig** stellt sie wieder her. Die Eingänge bleiben verbunden. Bei einer Wiederholung zeigt die Meldung auch die Nummer des betroffenen Durchlaufs.
 
 ### Fehler auf der Graphkarte
 

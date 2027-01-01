@@ -14,13 +14,14 @@ import {rowExample,wire} from '../src/sublevel/block-graph.js'
 const demo=()=>rowExample(newBlock,emptyProject)
 test('vehicle entries work in the existing picker with category, search, output and typed preview ports',()=>{
   const list=selectPickerEntries(vehicleEntries,{category:'sublevel'})
-  assert.equal(list.length,6)
+  assert.equal(list.length,7)
   assert.equal(selectPickerEntries(list,{query:'Fehler'})[0].output,'NO_OUTPUT')
   assert.equal(selectPickerEntries(list,{query:'Blockreihe'})[0].inputs,3)
   assert.equal(selectPickerEntries(list,{output:'VEHICLE_SIDE'})[0].label,'Blockseite')
-  assert.equal(selectPickerEntries(list,{output:'VEHICLE_BLOCK'}).length,3)
+  assert.equal(selectPickerEntries(list,{output:'VEHICLE_BLOCK'}).length,4)
   const join=list.find(e=>e.preview.node.vehicleKind==='BLOCK_JOIN')
-  assert.deepEqual(join.preview.ports.map(port=>portStyle(port.types[0]).name),['Block','Blockseite','Block','Blockseite'])
+  assert.equal(selectPickerEntries(list,{query:'Blöcke aneinander'})[0],join)
+  assert.deepEqual(join.preview.ports.map(port=>portStyle(port.types[0]).name),['Block','Blockseite','Blockseite','Block'])
 })
 test('unavailable catalog previews cannot discard the remaining choices',()=>{
   const failed=[]

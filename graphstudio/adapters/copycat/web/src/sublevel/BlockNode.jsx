@@ -2,7 +2,8 @@ import {useLayoutEffect} from 'react'
 import {Handle,Position,useUpdateNodeInternals} from '@xyflow/react'
 import {catalog,labels} from './catalog.js'
 import {portStyle} from '../port-styles.js'
-import {operation,output,inputs,inputType,sideOutputs,directSide,inputSide,sideHandle,faceOptions,sourceOfSide,leaves,accepts} from './block-graph.js'
+import {operation,output,inputType,sideOutputs,directSide,inputSide,sideHandle,faceOptions,sourceOfSide,leaves,accepts,errorSeverities} from './block-graph.js'
+import {socketInputs} from './workbench.js'
 
 export const title=n=>n.label||n.call||operation(n)?.title||catalog[n.block]?.label||n.id
 export const colors={Block:'#87e2cc',Seite:'#ffc95b',Anzahl:portStyle('COUNT').color,Boolean:portStyle('BOOLEAN').color}
@@ -29,18 +30,30 @@ export function SideChoice({n,p,def,edit,readOnly}){
   </>
 }
 
+function ConditionValue({n,edit,readOnly}){
+  return typeof n.when==='boolean'
+    ? <select className="nodrag nowheel nopan sl-condition" aria-label="Bedingung im Knoten" disabled={readOnly}
+        value={String(n.when)} onChange={e=>edit({when:e.target.value==='true'})}>
+        <option value="true">Wahr</option><option value="false">Falsch</option>
+      </select>
+    : <input className="nodrag nowheel" aria-label="Bedingung im Knoten" disabled={readOnly}
+        value={n.when} placeholder="=Länge > 2" onChange={e=>edit({when:e.target.value})}/>
+}
+
 function Socket({kind,id,type,label}){
+  const outlet=kind==='Seite'?'Seitenausgang'+(label?' '+label:''):label==='Baugruppe'?'Baugruppenausgang':kind+'ausgang'
   return <Handle id={id} type={type} position={type==='source'?Position.Right:Position.Left}
-    style={{background:colors[kind]}} title={label||kind} aria-label={type==='source'?(kind==='Seite'?'Seitenausgang'+(label?' '+label:''):kind+'ausgang'):'Eingang '+(label||kind)}/>
+    style={{background:colors[kind]}} title={label||kind} aria-label={type==='source'?outlet:'Eingang '+(label||kind)}/>
 }
 
 export function BlockNode({id,data}){
-  const {n,off,bad,at,size,failures,patch,readOnly,def,p}=data
+  const {n,off,bad,at,size,failures,notices,patch,readOnly,def,p}=data
   const op=operation(n),out=output(n)
+  const outputLabel=n.kind==='ERROR'?'Baugruppe':out
   const choices=faceOptions(p,n),outlets=sideOutputs(n,p)
   const updateHandles=useUpdateNodeInternals()
   const cardPorts=data.cardPorts||[]
-  const signature=outlets.join(':')+'|'+cardPorts.map(p=>p.id).join('|')
+  const signature=outlets.join(':')+'|'+cardPorts.map(p=>p.id).join('|')+'|'+(n.blockCount??2)+'|'+!!n.conditionSource+'|'+out
   useLayoutEffect(()=>{updateHandles(id)},[id,signature,updateHandles])
   const edit=obj=>patch(n.id,obj)
   const count=<input className="nodrag nowheel" disabled={readOnly} aria-label="Anzahl im Knoten" inputMode="numeric"
@@ -49,14 +62,13 @@ export function BlockNode({id,data}){
     <small>{op?op.title:n.call?'ƒ  BAUGRUPPE':'BLOCK · '+n.block.split(':')[0]}</small>
     {(!op||n.label)&&<strong>{title(n)}</strong>}
     {!op&&<span>{off?'Inaktiv':at?.join('  ·  ')} {n.repeat!=null?' × '+n.repeat:''}</span>}
-    {Object.entries(inputs(n)).map(([key,label])=><div key={key} className="sl-socket" style={{color:colors[inputType(n,key)]}}>
-      <Socket kind={inputType(n,key)} type="target" id={key} label={label}/>{label}
-      {key==='count'&&!n.inputs.count?(n.countSource?<i>{data.readValue(n.countSource)??'?'}</i>:count):n.inputs[key]?<i>●</i>:<i>○</i>}
+    {socketInputs(n,cardPorts).map(({id:key,name:label,type,card,source})=><div key={key} className="sl-socket" style={{color:colors[type]}}>
+      <Socket kind={type} type="target" id={key} label={label}/>{label}
+      {key==='condition'&&n.kind==='BLOCK_IF'&&!source?<ConditionValue {...{n,edit,readOnly}}/>:
+        card?<i>{source?String(data.readValue(source)??'?'):'○'}</i>:
+        key==='count'&&!n.inputs.count?(n.countSource?<i>{data.readValue(n.countSource)??'?'}</i>:count):n.inputs[key]?<i>●</i>:<i>○</i>}
     </div>)}
-    {cardPorts.filter(p=>p.id!=='count').map(port=><div key={port.id} className="sl-socket" style={{color:port.boolean?colors.Boolean:colors.Anzahl}}>
-      <Socket kind={port.boolean?'Boolean':'Anzahl'} type="target" id={port.id} label={port.name}/>{port.name}
-      <i>{port.source?String(data.readValue(port.source)??'?'):'○'}</i>
-    </div>)}
+    {n.kind==='BLOCK_IF'&&!cardPorts.length&&<ConditionValue {...{n,edit,readOnly}}/>}
     {n.kind==='BLOCK_SIDE'&&<SideChoice {...{n,p,def,edit,readOnly}}/>}
     {n.kind==='COUNT'&&count}
     {n.kind==='ERROR'&&<>
@@ -66,9 +78,10 @@ export function BlockNode({id,data}){
         value={n.message} onChange={e=>edit({message:e.target.value})}/>
     </>}
     {failures?.length>0&&<span className="sl-failure" title={failures.join('\n')}>{failures[0]}</span>}
+    {notices?.length>0&&<span className="sl-notice" title={notices.join('\n')}>{notices[0]}</span>}
     {out&&<div className="sl-socket sl-output">
       {op&&out==='Block'&&<span>{size} {size===1?'Block':'Blöcke'}</span>}
-      {out}<Socket kind={out} type="source" id="out"/>
+      {outputLabel}<Socket kind={out} type="source" id="out" label={outputLabel}/>
     </div>}
     {outlets.map(side=><div key={side} className="sl-socket sl-side-out" style={{color:colors.Seite}}>
       {outlets.length===1?<><span>Seite</span>
@@ -99,40 +112,73 @@ export function portsEditor(n,p,def,result,edit,setWire,cardValues=[]){
   const numbers=cardValues.filter(e=>e.outputType!=='BOOLEAN')
   const copies=result.assembly?.occurrences[n.id]||[]
   const endpoint=result.available[n.id]?.side
+  const labelField=<label>Bezeichnung<input value={n.label??''} onChange={e=>edit({label:e.target.value})} placeholder={op.title}/></label>
+  // All slots of the same type share their choices and cycle checks.
+  const choices=new Map()
+  function optionsFor(key){
+    const type=inputType(n,key)
+    if(!choices.has(type)){
+      const list=def.nodes.filter(k=>k!==n&&(output(k)===type||directSide(k,n,key)&&sideOutputs(k,p).length))
+      choices.set(type,list.map(k=>directSide(k,n,key)?sideOutputs(k,p).map(side=>
+        <option key={k.id+':'+side} value={k.id+':'+side} disabled={!accepts(def,k.id,n.id,key,sideHandle(side),p)}>
+          {name(k,list)} · {faceOptions(p,k)[side]}
+        </option>):<option key={k.id} value={k.id} disabled={!accepts(def,k.id,n.id,key)}>{name(k,list)}</option>))
+    }
+    return choices.get(type)
+  }
+  const fields=Object.entries(op.inputs).map(([key,label])=>{
+    const source=def.nodes.find(k=>k.id===n.inputs[key])
+    const value=key==='count'&&n.countSource?'card:'+n.countSource:directSide(source,n,key)?
+      source.id+':'+inputSide(source,n,key):n.inputs[key]||''
+    return <label key={key} data-input={inputType(n,key)}>{label}<select value={value}
+      onChange={e=>{
+        const choice=e.target.value
+        if(inputType(n,key)==='Seite'&&choice.includes(':')){
+          const [id,side]=choice.split(':')
+          setWire(n.id,key,id,sideHandle(side))
+        }else setWire(n.id,key,choice)
+      }}>
+      <option value="">{key==='count'?'Wert im Knoten':'Nicht verbunden'}</option>
+      {key==='count'&&numbers.map(entry=><option key={entry.node.id} value={'card:'+entry.node.id}>Graph · {entry.name}</option>)}
+      {key==='count'&&n.countSource&&!numbers.some(e=>e.node.id===n.countSource)&&<option value={'card:'+n.countSource}>Graph · {n.countSource}</option>}
+      {optionsFor(key)}
+    </select></label>
+  })
   return <>
     <div className="sl-kicker">{op.title}</div>
     <h3>{title(n)}</h3>
-    <label>Bezeichnung<input value={n.label??''} onChange={e=>edit({label:e.target.value})} placeholder={op.title}/></label>
+    {n.kind==='BLOCK_JOIN'?<>
+      <div className="sl-row">
+        {labelField}
+        <label>Anzahl der Blöcke<select value={n.blockCount??2} onChange={e=>edit({blockCount:Number(e.target.value)})}>
+          <option value="2">2</option><option value="3">3</option>
+        </select></label>
+      </div>
+      <small>{n.blockCount===3?'Block 2 verbindet Seite 2 mit Block 1 und Seite 3 mit Block 3. Wähle dafür zwei verschiedene Flächen.':'Block 1 bleibt stehen. Seite 1 und Seite 2 liegen nach dem Verbinden aneinander.'}</small>
+    </>:labelField}
     {n.kind==='ERROR'&&<>
-      {(def===p||n.conditionSource)&&<CardChoice label="Bedingung" value={n.conditionSource} entries={cardValues.filter(e=>e.outputType==='BOOLEAN')}
+      <label>Schweregrad<select value={n.severity??'fatal'} onChange={e=>edit({severity:e.target.value})}>
+        {Object.entries(errorSeverities).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+      </select></label>
+      {fields}
+    </>}
+    {['ERROR','BLOCK_IF'].includes(n.kind)&&(def===p||n.conditionSource)&&
+      <CardChoice label="Bedingung" value={n.conditionSource} entries={cardValues.filter(e=>e.outputType==='BOOLEAN')}
         onChange={v=>setWire(n.id,'condition',v)}/>}
+    {n.kind==='BLOCK_IF'&&!n.conditionSource&&<>
+      <label>Wert oder Ausdruck<input value={String(n.when)} placeholder="=Länge > 2"
+        onChange={e=>edit({when:e.target.value==='true'?true:e.target.value==='false'?false:e.target.value})}/></label>
+      <small>Gib true, false oder einen Ausdruck wie =Länge &gt; 2 ein. Nur der gewählte Zweig wird gebaut.</small>
+    </>}
+    {n.kind==='ERROR'&&<>
       {!n.conditionSource&&<label>Fehler wenn<input value={String(n.when)} placeholder="=Eingang < 2" onChange={e=>edit({when:e.target.value})}/></label>}
       <label>Fehlermeldung<textarea rows={3} value={n.message} placeholder="Eingang sollte 2 oder größer sein" onChange={e=>edit({message:e.target.value})}/></label>
-      <small>Bei wahr wird der Aufruf abgebrochen. Eine leere Bedingung lässt die Prüfung aus.</small>
+      <small>{n.severity==='warning'
+        ?'Bei wahr erscheint ein Hinweis. Die Baugruppe wird unverändert weitergegeben. Der Wechsel zu „Gravierender Fehler“ trennt die Ausgangsleitungen.'
+        :'Bei wahr wird der Aufbau abgebrochen. Der Knoten hat keinen Ausgang.'} Eine leere Bedingung lässt die Prüfung aus.</small>
       {!!Object.keys(def.params).length&&<small>Parameter · {Object.keys(def.params).join(', ')}</small>}
     </>}
-    {Object.entries(op.inputs).map(([key,label])=>{
-      const list=def.nodes.filter(k=>k!==n&&(output(k)===inputType(n,key)||directSide(k,n,key)&&sideOutputs(k,p).length))
-      const source=list.find(k=>k.id===n.inputs[key])
-      const value=key==='count'&&n.countSource?'card:'+n.countSource:directSide(source,n,key)?
-        source.id+':'+inputSide(source,n,key):n.inputs[key]||''
-      return <label key={key}>{label}<select value={value}
-        onChange={e=>{
-          const choice=e.target.value
-          if(inputType(n,key)==='Seite'&&choice.includes(':')){
-            const [id,side]=choice.split(':')
-            setWire(n.id,key,id,sideHandle(side))
-          }else setWire(n.id,key,choice)
-        }}>
-        <option value="">{key==='count'?'Wert im Knoten':'Nicht verbunden'}</option>
-        {key==='count'&&numbers.map(entry=><option key={entry.node.id} value={'card:'+entry.node.id}>Graph · {entry.name}</option>)}
-        {key==='count'&&n.countSource&&!numbers.some(e=>e.node.id===n.countSource)&&<option value={'card:'+n.countSource}>Graph · {n.countSource}</option>}
-        {list.map(k=>directSide(k,n,key)?sideOutputs(k,p).map(side=>
-          <option key={k.id+':'+side} value={k.id+':'+side} disabled={!accepts(def,k.id,n.id,key,sideHandle(side),p)}>
-            {name(k,list)} · {faceOptions(p,k)[side]}
-          </option>):<option key={k.id} value={k.id} disabled={!accepts(def,k.id,n.id,key)}>{name(k,list)}</option>)}
-      </select></label>
-    })}
+    {n.kind==='BLOCK_JOIN'?<div className="sl-join-inputs">{fields}</div>:n.kind!=='ERROR'&&fields}
     {n.kind==='BLOCK_SIDE'&&<>
       <SideChoice {...{n,p,def,edit}}/>
       {endpoint&&<small>Im Modell · {labels[endpoint.side]} · {endpoint.cell.at.join(' / ')}</small>}
@@ -143,9 +189,9 @@ export function portsEditor(n,p,def,result,edit,setWire,cardValues=[]){
       <small>Die Seite gehört zum gewählten Block. Am Ausgang einer Reihe kannst du ein einzelnes Exemplar wählen.</small>
     </>}
     {n.kind==='BLOCK_JOIN'&&<>
-      <label className="sl-check"><input type="checkbox" disabled={!!n.fixed} checked={n.rotate!==false} onChange={e=>edit({rotate:e.target.checked})}/> Block B automatisch drehen</label>
-      <label className="sl-check"><input type="checkbox" checked={!!n.fixed} onChange={e=>edit({fixed:e.target.checked,placement:e.target.checked?result.assembly?.placements[n.id]:undefined})}/> Lage von B fixieren</label>
-      <small>A bleibt stehen. B wird an die gewählte Seite von A gesetzt. Beide Eingänge nehmen ganze Baugruppen auf.</small>
+      <label className="sl-check"><input type="checkbox" disabled={!!n.fixed} checked={n.rotate!==false} onChange={e=>edit({rotate:e.target.checked})}/> {n.blockCount===3?'Block 2 und 3':'Block 2'} automatisch drehen</label>
+      <label className="sl-check"><input type="checkbox" checked={!!n.fixed} onChange={e=>edit({fixed:e.target.checked,placement:e.target.checked?result.assembly?.placements[n.id]:undefined})}/> Lage von Block 2 fixieren</label>
+      <small>Jeder Blockeingang nimmt auch eine ganze Baugruppe auf.</small>
     </>}
     {['BLOCK_ROW','COUNT'].includes(n.kind)&&!n.inputs.count&&!n.countSource&&<label>Anzahl im Knoten<input value={n.count}
       onChange={e=>edit({count:/^\d+$/.test(e.target.value)?Number(e.target.value):e.target.value})}/></label>}

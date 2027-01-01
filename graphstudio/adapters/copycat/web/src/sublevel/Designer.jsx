@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from 'react'
-import {defaultOutputs,partId,localId,isPart,standaloneProject,projectOnCard,removeParts,resultHandle,cardInputs,setCardInput} from './workbench.js'
+import {defaultOutputs,partId,localId,isPart,standaloneProject,projectOnCard,removeParts,resultHandle,cardInputs,setCardInput,setErrorSeverity} from './workbench.js'
 import {cardSources,cardSourceFor,countEntries} from './card-wiring.js'
 import {Modal} from '../Modal.jsx'
 import {compileStudio,isProgram,isSublevel,resultOf,sharedValueForPack} from '../studio-graph.js'
@@ -8,7 +8,7 @@ import {checkProject,emptyProject,extract,portsOf,referenceDrill,solve} from './
 import {compressedBlueprint,controlFile} from './export.js'
 import {displayExample} from './examples.js'
 import {title,colors,portsEditor,CardChoice} from './BlockNode.jsx'
-import {operation,output,operator,newId,graphLayout,explicitProject,accepts,wire,handleFor,hasSideOutput,sideOutput,sideOutputs,directSide,setSideOutputs,changeSingleSide,isSideHandle,nodeSpacing,clearWire,leaves,rowExample} from './block-graph.js'
+import {operation,output,operator,newId,graphLayout,explicitProject,accepts,wire,handleFor,hasSideOutput,sideOutput,sideOutputs,directSide,setSideOutputs,changeSingleSide,isSideHandle,nodeSpacing,clearWire,leaves,rowExample,resizeJoin} from './block-graph.js'
 import './sublevel.css'
 
 function download(filename,data){
@@ -97,7 +97,12 @@ export function useVehicleGraph({data,document:card,library,resolve,change,readO
       change(checkProject(next))
     })
   }
-  const patch=(id,obj)=>update(d=>Object.assign(d.nodes.find(x=>x.id===id),obj))
+  const patch=(id,obj)=>update(d=>{
+    const node=d.nodes.find(x=>x.id===id)
+    if(obj.blockCount!==undefined)resizeJoin(node,obj.blockCount)
+    else if(obj.severity!==undefined)setErrorSeverity(d,node,obj.severity)
+    else Object.assign(node,obj)
+  })
   const edit=obj=>patch(n.id,obj)
   const focus=(id,s)=>{setPicked(null);select(id?partId(id):null);setSide(s??sideOutput(def.nodes.find(k=>k.id===id),p)??'')}
   const chooseSide=(id,face)=>{update((d,root)=>changeSingleSide(d,root,id,face));focus(id,face)}
@@ -150,15 +155,16 @@ export function useVehicleGraph({data,document:card,library,resolve,change,readO
       for(const node of d.nodes){
         node.xy=layoutById[node.id]
         if(!chosen.has(node.id))continue
-        const face=chosen.get(node.id)
+        const [face,other]=chosen.get(node.id)
         const visible=sideOutputs(node,p)
-        if(!node.outputSides&&!node.outputSide)node.outputSide=face
+        if(other)setSideOutputs(d,p,node.id,[...visible,face,other])
+        else if(!node.outputSides&&!node.outputSide)node.outputSide=face
         else if(!visible.includes(face))setSideOutputs(d,p,node.id,[...visible,face])
       }
       d.nodes.push(...more)
       for(const node of more)for(const [key,src] of Object.entries(node.inputs||{})){
         const source=d.nodes.find(k=>k.id===src)
-        if(directSide(source,node,key)&&source.outputSides)(node.inputSides??={})[key]=chosen.get(src)
+        if(directSide(source,node,key)&&source.outputSides)(node.inputSides??={})[key]=chosen.get(src)[key==='sideBOut'?1:0]
       }
       if(!scopeName)d.canvas=true
     })
@@ -190,7 +196,7 @@ export function useVehicleGraph({data,document:card,library,resolve,change,readO
       const defaultBlock=b.block&&!b.outputSides&&!b.outputSide
       const face=visible.includes(preferred)||(defaultBlock&&preferred)?preferred:visible[0]
       if(!face)return undefined
-      chosen.set(b.id,face)
+      chosen.set(b.id,[face])
       return b.id
     }
     if(kind==='BLOCK_SIDE'&&blocks.length)makeSide(blocks.at(-1),n&&port)
@@ -207,21 +213,30 @@ export function useVehicleGraph({data,document:card,library,resolve,change,readO
       const selectedNumber=!scopeName&&!count&&numbers.find(e=>selectedIds.includes(e.source))
       make(kind,fields,selectedNumber?{countSource:selectedNumber.node.id}:{})
     }else if(kind==='BLOCK_JOIN'){
-      const fields={}
-      const left=blocks[0]?.id||sides[0]?.inputs.block
-      const right=blocks[1]?.id||sides[1]?.inputs.block
-      if(left)fields.left=left
-      if(right)fields.right=right
-      if(sides[0])fields.sideA=sides[0].id
-      if(sides[1])fields.sideB=sides[1].id
-      if(blocks.length===2&&!sides.length){
-        fields.sideA=sideFor(blocks[0],n===blocks[0]?port:undefined)
-        fields.sideB=sideFor(blocks[1],n===blocks[1]&&blocks[1].outputSides?port:blocks[1].block?'west':null)
+      if(blocks.length>3||sides.length>4)return setError('Höchstens drei Blöcke und vier Seiten auswählen.')
+      const [first,second,third]=blocks
+      const triple=!!third||sides.length>2
+      const fields={left:first?.id||sides[0]?.inputs.block,sideA:sides[0]?.id,
+        sideB:sides[1]?.id,right:second?.id||sides[1]?.inputs.block}
+      if(triple)Object.assign(fields,{sideBOut:sides[2]?.id,sideC:sides[3]?.id,blockC:third?.id||sides[3]?.inputs.block})
+      if(second&&!sides.length){
+        fields.sideA=sideFor(first,n===first?port:undefined)
+        fields.sideB=sideFor(second,n===second&&second.outputSides?port:'west')
+        if(third){
+          const faces=chosen.get(second.id)
+          if(faces){
+            const visible=sideOutputs(second,p),opposing=opposite[faces[0]]
+            const other=visible.includes(opposing)?opposing:visible.find(s=>s!==faces[0])||(second.block&&opposing)
+            if(other){faces.push(other);fields.sideBOut=second.id}
+          }else if(!hasSideOutput(second))fields.sideBOut=makeSide(second,'east').id
+          fields.sideC=sideFor(third,n===third&&third.outputSides?port:'west')
+        }
       }
-      make(kind,fields)
-    }else if(kind==='ERROR'&&!scopeName){
-      const test=cardValues.find(e=>e.outputType==='BOOLEAN'&&selectedIds.includes(e.source))
-      make(kind,{},test?{conditionSource:test.node.id}:{})
+      make(kind,fields,triple?{blockCount:3}:{})
+    }else if(kind==='ERROR'||kind==='BLOCK_IF'){
+      const test=!scopeName&&cardValues.find(e=>e.outputType==='BOOLEAN'&&selectedIds.includes(e.source))
+      const branches=kind==='BLOCK_IF'?{yes:blocks[0]?.id,no:blocks[1]?.id}:{block:blocks.at(-1)?.id}
+      make(kind,branches,test?{conditionSource:test.node.id}:{})
     }else make(kind)
     addNodes(more,more.at(-1),undefined,chosen)
   }
@@ -239,7 +254,7 @@ export function useVehicleGraph({data,document:card,library,resolve,change,readO
       if(index!=null){
         sideA=newId()
         extra.push(operator('BLOCK_SIDE',sideA,{block:n.id},{side:port,index}))
-      }else chosen.set(n.id,port)
+      }else chosen.set(n.id,[port])
       node.outputSide=input
       extra.push(operator('BLOCK_JOIN',newId(),{left,sideA,right:node.id,sideB:node.id}))
       node.xy={x:layoutById[n.id].x,y:layoutById[n.id].y+Math.max(208,nodeSpacing(n))}
@@ -272,7 +287,7 @@ export function useVehicleGraph({data,document:card,library,resolve,change,readO
   const nodes=def.nodes.map(item=>({id:partId(item.id),type:'part',draggable:!readOnly,position:layoutById[item.id],selected:selection.includes(item.id),
     data:{n:item,def,p,patch,chooseSide,focus,activeSide:item===n?port:null,readOnly,linkMode,readValue,
       cardPorts:cardInputs(item,p).filter(port=>!scopeName||port.source),at:result.positions[item.id],off:result.disabled.has(item.id),
-      failures:result.failures.get(item.id),
+      failures:result.failures.get(item.id),notices:result.notices.get(item.id),
       size:result.assembly?.sizes[item.id]||0,bad:result.failures.has(item.id)||result.assembly?.diagnostics.has(item.id)||
         result.cells.some(c=>(c.owner===item.id||c.members?.includes(item.id))&&result.collisions.has(c.path))}}))
   const internalEdges=[...def.nodes.flatMap(x=>Object.entries(x.inputs||{}).map(([key,source])=>{
@@ -400,7 +415,7 @@ export function useVehicleGraph({data,document:card,library,resolve,change,readO
       {Object.keys(p.functions).map(name=><option key={name} value={name}>ƒ {name}</option>)}
     </select>}
     <button disabled={addDisabled} onClick={()=>add('BLOCK')}>+ Block</button>
-    {['BLOCK_SIDE','BLOCK_JOIN','BLOCK_ROW','COUNT','ERROR'].map(kind=><button key={kind} disabled={addDisabled}
+    {['BLOCK_SIDE','BLOCK_JOIN','BLOCK_ROW','BLOCK_IF','COUNT','ERROR'].map(kind=><button key={kind} disabled={addDisabled}
       onClick={()=>add(kind)}>+ {operation({kind}).title}</button>)}
     <select aria-label="Verbindung ziehen" value={linkMode} onChange={e=>setLinkMode(e.target.value)}>
       <option value="main">Hauptanschluss</option><option value="shaft">Funktion · Welle</option>
@@ -423,6 +438,9 @@ export function useVehicleGraph({data,document:card,library,resolve,change,readO
     </>}
     {n&&result.failures.has(n.id)&&<div className="sl-failure" role="alert">
       {[...new Set(result.failures.get(n.id))].map(m=><div key={m}>{m}</div>)}
+    </div>}
+    {n&&result.notices.has(n.id)&&<div className="sl-notice" role="status">
+      {[...new Set(result.notices.get(n.id))].map(m=><div key={m}>{m}</div>)}
     </div>}
     <fieldset disabled={readOnly}>
       <div className="sl-kicker">{scopeName?'ƒ '+scopeName:'FAHRZEUG'} {readOnly?' · NUR LESEN':''}</div>
@@ -553,7 +571,7 @@ export function useVehicleGraph({data,document:card,library,resolve,change,readO
       <p className="preview-meta">{scopeName||p.name}</p>
       {previewMode==='selected'&&!n&&<p className="preview-meta">Wähle einen Block oder eine Baugruppe.</p>}
       <button className={errors.length?'sl-red':checked.warnings.length?'sl-yellow':'sl-green'} onClick={()=>setModal('export')}>
-        {errors.length} Fehler<br/>{checked.warnings.length} Hinweise</button>
+        {errors.length} Fehler<br/>{checked.warnings.length} {checked.warnings.length===1?'Hinweis':'Hinweise'}</button>
     </>
   }
   return {enabled,visible,scopeName,n,selection,outputs,nodes,edges,tools,dialog,inspector,preview,add,move,counts,

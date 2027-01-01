@@ -1,20 +1,35 @@
 import {labels,opposite,orient} from './catalog.js'
+import {conditionName} from '../condition-node.js'
 
+// Keep the original handle ids. Each joint has a pair of facing sides,
+// with the middle block between the two pairs in the three-block variant.
+const joinInputs={left:'Block 1',sideA:'Seite 1',sideB:'Seite 2',right:'Block 2'}
+const thirdInputs={sideBOut:'Seite 3',sideC:'Seite 4',blockC:'Block 3'}
+export const validJoinCount=count=>count===2||count===3
+export const errorSeverities={fatal:'Gravierender Fehler',warning:'Akzeptabler Fehler'}
 export const operations={
-  ERROR:{title:'Fehler',inputs:{},output:null},
+  ERROR:{title:'Fehler',inputs:{block:'Baugruppe'},output:null},
   BLOCK_SIDE:{title:'Blockseite',inputs:{block:'Block'},output:'Seite'},
-  BLOCK_JOIN:{title:'Block aneinander',inputs:{left:'Block A',sideA:'Seite A',right:'Block B',sideB:'Seite B'},output:'Block'},
+  BLOCK_JOIN:{title:'Block aneinander',inputs:joinInputs,output:'Block'},
+  BLOCK_IF:{title:conditionName,inputs:{yes:'Wenn wahr',no:'Wenn falsch'},output:'Block'},
   BLOCK_ROW:{title:'Blockreihe',inputs:{block:'Block',side:'Seite',count:'Anzahl'},output:'Block'},
   COUNT:{title:'Anzahl',inputs:{},output:'Anzahl'}
 }
-export const operation=node=>Object.hasOwn(operations,node?.kind)?operations[node.kind]:null
+const warning={...operations.ERROR,output:'Block'}
+const tripleJoin={...operations.BLOCK_JOIN,inputs:{...joinInputs,...thirdInputs}}
+export function operation(node){
+  if(node?.kind==='ERROR'&&node.severity==='warning')return warning
+  if(node?.kind==='BLOCK_JOIN'&&node.blockCount===3)return tripleJoin
+  return Object.hasOwn(operations,node?.kind)?operations[node.kind]:null
+}
 export const output=node=>operation(node)?operation(node).output:'Block'
 export const inputs=node=>operation(node)?.inputs||{}
-export const inputType=(node,key)=>inputs(node)[key]?.split(' ')[0]
+export const inputType=(node,key)=>['BLOCK_IF','ERROR'].includes(node.kind)&&Object.hasOwn(inputs(node),key)?'Block':inputs(node)[key]?.split(' ')[0]
 export const newId=()=>'n_'+crypto.randomUUID().slice(0,8)
 
 export function operator(kind,id=newId(),inputs={},extra={}){
-  return {id,kind,inputs,...(kind==='ERROR'?{when:'',message:''}:{}),...(kind==='BLOCK_SIDE'?{side:'east'}:{}),
+  return {id,kind,inputs,...(kind==='ERROR'?{severity:'fatal',when:'',message:''}:{}),...(kind==='BLOCK_SIDE'?{side:'east'}:{}),
+    ...(kind==='BLOCK_IF'?{when:true}:{}),
     ...(['COUNT','BLOCK_ROW'].includes(kind)?{count:1}:{}),...extra}
 }
 export const upstream=node=>Object.values(node.inputs||{}).filter(Boolean)
@@ -54,6 +69,11 @@ export function clearWire(node,key){
     delete node.inputSides[key]
     if(!Object.keys(node.inputSides).length)delete node.inputSides
   }
+}
+export function resizeJoin(node,count){
+  if(node.kind!=='BLOCK_JOIN'||!validJoinCount(count))throw Error('Ungültige Blockanzahl')
+  if(count===2)for(const key of Object.keys(thirdInputs))clearWire(node,key)
+  node.blockCount=count
 }
 
 // Enabling an additional side must not redirect existing wires. Only changing
@@ -166,7 +186,12 @@ export function explicitProject(project){
   return p
 }
 
-export const nodeSpacing=n=>operation(n)?206:178+Math.max(0,(n.outputSides?.length||0)-1)*25
+export function nodeSpacing(n){
+  if(n.kind==='ERROR')return 282
+  if(n.kind==='BLOCK_JOIN'&&n.blockCount===3)return 206+3*25
+  if(operation(n))return 206
+  return 178+Math.max(0,(n.outputSides?.length||0)-1)*25
+}
 export function graphLayout(def){
   const index=new Map(def.nodes.map(n=>[n.id,n])),layers=new Map(),visiting=new Set()
   const typed=def.nodes.some(operation)
