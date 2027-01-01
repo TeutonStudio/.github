@@ -2,7 +2,7 @@
 
 Gemeinsamer Browsereditor für Copycat-Formen, Gebäude, Sublevel-Fahrzeuge und Lua-Programme für CC:Tweaked. Der Copycat-Fachkern **0.6.5** ist auf Commit `67c1852a969595221340ace78bbb37f8ed23c1fe` festgelegt. Lua-Erzeugung ist experimentell.
 
-[GraphStudio öffnen](https://teutonstudio.github.io/.github/copycat/?editor=graph) · [Sublevel-Designer](https://teutonstudio.github.io/.github/copycat/?editor=graph&result=sublevel) · [Veröffentlichter Build](https://github.com/TeutonStudio/.github/releases/tag/graphstudio-2027-01-01.2)
+[GraphStudio öffnen](https://teutonstudio.github.io/.github/copycat/?editor=graph) · [Sublevel-Designer](https://teutonstudio.github.io/.github/copycat/?editor=graph&result=sublevel) · [Veröffentlichter Build](https://github.com/TeutonStudio/.github/releases/tag/graphstudio-2027-01-01.3)
 
 ## Starten und prüfen
 
@@ -21,7 +21,9 @@ Unter **Bibliothek → Beispiel öffnen → Gemeinsame Anzahl · Segment und Lua
 
 Unter **Bibliothek → Beispiel öffnen → Kettenradreihe · Sublevel** steuert der Gruppeneingang **Länge** die Position des Endrads und die Anzahl der Laufrollen. Der Standardwert 7 ergibt zwei Antriebsräder und fünf Laufrollen. Der [Aufbau der Zahlenleitungen](SUBLEVEL.md#kettenradreihe-mit-veränderlicher-länge) zeigt auch die Prüfung für Längen unter 2.
 
-Über **Sublevel** oder **Ausgabetyp → Sublevel** wählst du den Fahrzeugbau als Ergebnis der gemeinsamen Graphkarte. Über **+ Knoten → Sublevel · Blöcke** ergänzt du Bauteile direkt neben Lua und Copycat. Unter **Inspektor → Anbauen** wählst du bis zu sechs unabhängige Seitenausgänge je Block. Die lokale Vorschau liest mit Python 3 Modelle und Texturen direkt aus den Create- und Add-on-JARs der PrismLauncher-Instanz TerrA. Für einen anderen Mod-Ordner setze `GRAPHSTUDIO_MODS_DIR`. Graphstudio liefert kein eigenes Texturpaket mit. Verlinkte Repositories und unter **Meine Bibliotheken → Materialien** geladene ZIP-Pakete und Mod-JARs haben Vorrang. Die **Wellenstrecke** zeigt Blockseiten, verbundene Baugruppen und veränderbare Blockreihen. Weitere Beispiele sind **Kettenbohrer laden** und **Pultdemo · 42**. Die [Anleitung zu Baugruppen, Bauplänen und Inbetriebnahme](SUBLEVEL.md) erklärt, wie Graphstudio, CC-Aeroworks und TeutonLib zusammenspielen.
+Über **Sublevel** oder **Ausgabetyp → Sublevel** wählst du den Fahrzeugbau als Ergebnis der gemeinsamen Graphkarte. Über **+ Knoten → Sublevel · Blöcke** ergänzt du Bauteile direkt neben Lua und Copycat. Unter **Inspektor → Anbauen** wählst du bis zu sechs unabhängige Seitenausgänge je Block. Die **Wellenstrecke** zeigt Blockseiten, verbundene Baugruppen und veränderbare Blockreihen. Weitere Beispiele sind **Kettenbohrer laden** und **Pultdemo · 42**. Die [Anleitung zu Baugruppen, Bauplänen und Inbetriebnahme](SUBLEVEL.md) erklärt, wie Graphstudio, CC-Aeroworks und TeutonLib zusammenspielen.
+
+Die lokale Vorschau liest mit Python 3 Modelle und Texturen direkt aus den Create- und Add-on-JARs der PrismLauncher-Instanz TerrA. Für einen anderen Mod-Ordner setze `GRAPHSTUDIO_MODS_DIR`. Fehlen die Mod-Dateien, bezieht die [3D-Vorschau](SUBLEVEL.md#texturen-in-der-3d-vorschau) die Blockgrafiken bekannter Mods bei Bedarf von Modrinth und GitHub. Verlinkte Repositories und unter **Meine Bibliotheken → Materialien** geladene ZIP-Pakete und Mod-JARs haben Vorrang. Graphstudio liefert kein eigenes Texturpaket mit.
 
 ## Eigene Argumentprüfungen
 

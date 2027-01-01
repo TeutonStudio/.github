@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import * as T from 'three'
 import {zipSync,strToU8} from 'three/addons/libs/fflate.module.js'
 import {createMaterials} from '../src/materials.js'
-import {readPack,indexMods} from '../src/resource-packs.js'
+import {readPack,indexMods,readPreviewRanges} from '../src/resource-packs.js'
+import {previewPack,previewSources} from '../src/preview-sources.js'
+import {imageLoader} from '../src/preview-textures.js'
 import {bakeLayers,shaftGeometry} from '../src/sublevel/model-geometry.js'
 import {vehicleMaterial} from '../src/sublevel/vehicle-materials.js'
 import {textureVehicle} from '../src/sublevel/textured-vehicle.js'
@@ -44,6 +46,93 @@ test('no built-in texture or substitute block is used when the mod is missing',a
     assert.deepEqual(plan.layers,[])
   }
   lib.dispose()
+})
+
+test('the 3D preview requests only missing sources for known blocks and their dependencies',()=>{
+  const lib=createMaterials()
+  assert.deepEqual(previewSources(['minecraft:stone','unlisted:test','create:unknown'],lib),[])
+  assert.deepEqual(previewSources(['create:shaft[axis=x]','create:gearbox'],lib),['create'])
+  assert.deepEqual(previewSources(['tracks:track_mount'],lib),['create','offroad','tracks'])
+  assert.deepEqual(previewSources(['cc_aeroworks:computer_control_desk'],lib),['aeroworks','cc_aeroworks','create'])
+  const installed=createMaterials([repo])
+  assert.deepEqual(previewSources(['create:shaft'],installed),[])
+  assert.deepEqual(previewSources(['tracks:track_mount'],installed),['offroad','tracks'])
+})
+
+test('web preview uses verified ranges, shares requests and caches only filtered resources',async t=>{
+  const image=new Uint8Array(await header(2).arrayBuffer())
+  const data=zipSync({
+    'assets/tracks/blockstates/track_mount.json':strToU8('{"variants":{}}'),
+    'assets/tracks/textures/block/frame.png':image,
+    'assets/tracks/textures/block/scroll.png':image,
+    'assets/tracks/textures/block/scroll.png.mcmeta':strToU8('{}'),
+    'assets/tracks/textures/gui/unrelated.png':image,
+    'assets/offroad/blockstates/wheel_mount.json':strToU8('{}'),
+    'unrelated.class':image
+  })
+  const saved=new Map(),requests=[]
+  const cache={get:async k=>saved.get(k),put:async(k,v)=>saved.set(k,v)}
+  const old=globalThis.fetch
+  t.after(()=>{globalThis.fetch=old})
+  globalThis.fetch=async (url,options)=>{
+    requests.push({url,options})
+    return new Response(data,{status:206})
+  }
+  const [pack,second]=await Promise.all([previewPack('tracks',cache),previewPack('tracks',cache)])
+  assert.equal(pack,second)
+  assert.equal(requests.length,1)
+  const [{url,options}]=requests
+  assert.match(url,/^https:\/\/cdn\.modrinth\.com\/data\//)
+  assert.match(options.headers.Range,/^bytes=\d+-\d+$/)
+  assert.match(options.integrity,/^sha256-[a-zA-Z0-9+/]{43}=$/)
+  assert.equal(options.credentials,'omit')
+  assert.deepEqual([...saved.values()],[pack])
+  assert.deepEqual(Object.keys(pack.blocks),['tracks:track_mount'])
+  assert.deepEqual(Object.keys(pack.textures).sort(),['tracks:block/frame','tracks:block/scroll'])
+  const lib=createMaterials().withDefaults([pack])
+  t.after(()=>lib.dispose())
+  assert.equal(lib.animated(lib.texture('tracks:block/frame')),false)
+  assert.equal(lib.animated(lib.texture('tracks:block/scroll')),true)
+  const nested=zipSync({'META-INF/jarjar/tracks.jar':data})
+  assert.deepEqual(readPreviewRanges([nested],'tracks','nested.jar').blocks,pack.blocks)
+})
+
+test('failed web sources are isolated, retryable and unnecessary for a saved pack',async t=>{
+  const old=globalThis.fetch
+  t.after(()=>{globalThis.fetch=old})
+  let calls=0
+  globalThis.fetch=async()=>{calls++;return new Response('no range support',{status:200})}
+  assert.equal(await previewPack('offroad',{get:async()=>null}),null)
+  const cached={repo:'offroad',blocks:{},models:{},textures:{}}
+  assert.equal(await previewPack('offroad',{get:async()=>cached}),cached)
+  assert.equal(await previewPack('unknown',{}),null)
+  assert.equal(calls,1)
+})
+
+test('web resources remain below local, linked and imported materials',async t=>{
+  const web={...repo,textures:{[url]:'web.png'}}
+  for(const [lib,expected] of [
+    [createMaterials().withDefaults([web]),'web.png'],
+    [createMaterials([],undefined,[],repo).withDefaults([web]),'demo.png'],
+    [createMaterials([repo]).withDefaults([web]),'demo.png'],
+    [createMaterials([],undefined,[repo]).withDefaults([web]),'demo.png']
+  ]){
+    t.after(()=>lib.dispose())
+    assert.equal((await vehicleMaterial(shaft,lib)).faces[0],expected)
+  }
+})
+
+test('Copycat and Sublevel use the local equivalent when a Faithful image fails',async()=>{
+  const local=indexMods({'client.jar':['assets/minecraft/textures/block/stone.png']},'/mod-resources/')
+  const lib=createMaterials([],undefined,[],local)
+  const urls=[],load=imageLoader(lib,()=>true,async url=>{
+    urls.push(url)
+    if(url.startsWith('https:'))throw Error('offline')
+    return {url}
+  })
+  const images=await Promise.all((await lib.resolve('minecraft:stone')).faces.map(load))
+  assert.equal(urls.length,2)
+  assert.ok(images.every(img=>img.url==='/mod-resources/assets/minecraft/textures/block/stone.png'))
 })
 
 test('an installed texture-only source rotates the two shaft ends',async t=>{
@@ -149,6 +238,20 @@ test('a late image never overwrites a different selection or causes a redraw',as
     loadImage:async()=>{current=false;return {width:64,height:64}}})
   assert.equal(a.part.children[0],a.mesh)
   assert.equal(draws,0)
+})
+
+test('one broken texture keeps the other textured model faces and the picker',async t=>{
+  const partial=structuredClone(repo)
+  partial.models['create:block/root'].elements[0].faces.up={texture:'create:block/lost'}
+  partial.textures['create:block/lost']='lost.png'
+  const lib=createMaterials([partial]),a=entry(),warnings=[]
+  t.after(()=>lib.dispose())
+  await textureVehicle([a],{...options(lib),loadImage:async url=>url==='lost.png'?null:{width:16,height:16},
+    warn:message=>warnings.push(message)})
+  assert.deepEqual(a.part.children.map(m=>m===a.picker),[true,false])
+  assert.equal(a.part.children[1].geometry.attributes.position.count,6)
+  assert.equal(a.part.children[1].material.map.image.width,16)
+  assert.match(warnings[0],/create:shaft/)
 })
 
 test('local Create provides native geometry and texture data behind explicit user overrides',async t=>{

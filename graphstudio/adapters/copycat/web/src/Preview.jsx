@@ -8,6 +8,9 @@ import { axisColors, compassDirections, sides } from './orientation.js'
 import { exactGeometry } from './preview-geometry.js'
 import { referenceFrame, updateReferenceFrame } from './preview-reference-frame.js'
 import { createPreviewRunner } from './preview-runner.js'
+import { previewPack, previewSources } from './preview-sources.js'
+import { blockTexture, imageLoader } from './preview-textures.js'
+import { resourceCache } from './storage.js'
 
 const colors = {
   body: '#8ba4a2', cap: '#d29763', 'minecraft:stone_bricks': '#979999',
@@ -80,8 +83,31 @@ function groundCompass(group, bounds, compact=false) {
     new THREE.Vector3(center.x + diameter * 0.55, plane.position.y, center.z + diameter * 0.55))
 }
 
-export function Viewer({ plan, blockFrame, catalog, details, fitKey, vehicle, onPick }) {
+function usePreviewCatalog(base,ready,plan,vehicle){
+  const [sources,setSources]=useState({})
+  const needed=previewSources(vehicle?vehicle.cells.map(c=>c.block):(plan?.meshes||[]).map(m=>m.material),base)
+  const missing=needed.filter(ns=>!Object.hasOwn(sources,ns)).join(',')
+  useEffect(()=>{
+    if(!ready||!missing)return
+    let active=true
+    for(const ns of missing.split(',')){
+      previewPack(ns,resourceCache).then(pack=>{
+        if(active)setSources(previous=>({...previous,[ns]:pack}))
+      })
+    }
+    return ()=>{active=false}
+  },[ready,missing])
+  const catalog=useMemo(()=>{
+    const packs=Object.values(sources).filter(Boolean)
+    return packs.length?base.withDefaults(packs):base
+  },[sources,base])
+  useEffect(()=>()=>{if(catalog!==base)catalog.dispose()},[catalog,base])
+  return {catalog,loading:!!missing}
+}
+
+export function Viewer({ plan, blockFrame, catalog:base, details, fitKey, vehicle, onPick }) {
   const workspace=useWorkspace()
+  const {catalog,loading}=usePreviewCatalog(base,workspace.resourcesReady,plan,vehicle)
   const pointer=useRef(null)
   const container = useRef(null)
   const viewer = useRef(null)
@@ -202,6 +228,7 @@ export function Viewer({ plan, blockFrame, catalog, details, fitKey, vehicle, on
     const scale = new THREE.Vector3()
     const translation = new THREE.Vector3()
     const bounds = new THREE.Box3()
+    const loadImage=imageLoader(catalog,()=>live)
     view.pickers=vehicle?addVehicle(view.model,bounds,vehicle,{
       library:catalog,live:()=>live,render:view.render,warn:setTextureWarning,dispose
     }):null
@@ -263,28 +290,22 @@ export function Viewer({ plan, blockFrame, catalog, details, fitKey, vehicle, on
         draw.computeBoundingSphere()
         view.model.add(draw)
       }
-      if (catalog.ids.includes(material.split('[')[0])) catalog.resolve(material).then(resolved => {
+      if (catalog.has(material.split('[')[0])) catalog.resolve(material).then(async resolved => {
         if (!live) return
         if (resolved.missing.length || resolved.warning) setTextureWarning(resolved.warning || `Fehlende Texturen: ${resolved.missing.join(', ')}`)
+        const images=await Promise.all(resolved.faces.map(loadImage))
+        if(!live)return
         const textureByUrl = new Map()
         resolved.faces.forEach((url, face) => {
           if (!url) return
+          if(!images[face]){
+            setTextureWarning('Eine Textur konnte nicht geladen werden. Ihre Materialfarbe bleibt sichtbar.')
+            return
+          }
           const surface = surfaceMaterials[face]
           let texture = textureByUrl.get(url)
           if (!texture) {
-            texture = new THREE.TextureLoader().load(url, loaded => {
-              if (!live) { loaded.dispose(); return }
-              loaded.colorSpace = THREE.SRGBColorSpace
-              loaded.magFilter = THREE.NearestFilter
-              loaded.minFilter = THREE.NearestMipmapNearestFilter
-              const fraction = Math.min(1, loaded.image.width / loaded.image.height)
-              loaded.repeat.y = fraction; loaded.offset.y = 1 - fraction
-              loaded.needsUpdate = true
-              view.render()
-            }, undefined, () => { if (live) {
-              for (const surface of surfaceMaterials) if (surface.map === texture) { surface.map = null; surface.color.set(color(material)); surface.needsUpdate = true }
-              setTextureWarning('Eine Textur konnte nicht geladen werden; ihre Materialfarbe bleibt sichtbar.'); view.render()
-            } })
+            texture = blockTexture(images[face],catalog.animated(url))
             textureByUrl.set(url, texture)
           }
           surface.map = texture; surface.color.set('#ffffff'); surface.needsUpdate = true
@@ -324,12 +345,12 @@ export function Viewer({ plan, blockFrame, catalog, details, fitKey, vehicle, on
           pickVehicle(e,viewer.current,onPick)
       }}>
       {!hasDetails && error && <p className="preview-error" role="status">{error}</p>}
-      {!hasDetails && textureWarning && <p className="texture-warning" role="status">{textureWarning}</p>}
+      {!hasDetails && !loading && textureWarning && <p className="texture-warning" role="status">{textureWarning}</p>}
     </div>
     {hasDetails && <aside className="preview-hud preview-hud-right" aria-label="3D-Informationen">
       {details}
       {error && <p className="preview-error" role="status">{error}</p>}
-      {textureWarning && (vehicle?<button className="vehicle-textures" type="button" title={textureWarning}
+      {loading?<p className="preview-meta" role="status">Blockgrafiken werden geladen …</p>:textureWarning && (vehicle?<button className="vehicle-textures" type="button" title={textureWarning}
         onClick={()=>workspace.openPanel('materials')}>Fehlende Ressourcen · Materialien öffnen</button>
         :<p className="texture-warning" role="status">{textureWarning}</p>)}
     </aside>}

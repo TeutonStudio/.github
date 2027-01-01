@@ -1,0 +1,132 @@
+{
+  "create": {
+    "url": "https://cdn.modrinth.com/data/LNytGWDc/versions/UjX6dr61/create-1.21.1-6.0.10.jar",
+    "ranges": [
+      [
+        8373986,
+        8553165,
+        "sha256-05NaPnMU9u9pTkF2RDU0QrPLDca6y3rusz2n3eJQIDQ="
+      ],
+      [
+        10497647,
+        10563072,
+        "sha256-eJnS91BWxV6EkiSZpCfaaLATIuNT0Fht8s2Sdf9FciY="
+      ],
+      [
+        10627986,
+        11326346,
+        "sha256-tlTf8BPgNdvP6s3/Uqmvo9Hem8mLD300eQM9Z2XMss0="
+      ],
+      [
+        13879526,
+        13882538,
+        "sha256-f8knCWtxELTHnMpL/Khxn/ZNiyd6QVu8vHpm7vg/394="
+      ],
+      [
+        14021759,
+        14813656,
+        "sha256-TE1nmz4ZwJ82ywb+zPk1+YTwz268ZJXkQuruum5xuRI="
+      ]
+    ]
+  },
+  "create_connected": {
+    "url": "https://cdn.modrinth.com/data/Vg5TIO6d/versions/tSy3IGxT/create_connected-1.2.0-mc1.21.1.jar",
+    "ranges": [
+      [
+        842614,
+        869401,
+        "sha256-UgZVgxfSQ8q5ZJvW+C9PKhIt6/IwR+5t3Acp32dKz1M="
+      ],
+      [
+        1078856,
+        1230069,
+        "sha256-2dJb7akrpYzw9s5PWDdG0G9nqMWfSqMJ3gp5kY6idMI="
+      ],
+      [
+        5635696,
+        5721761,
+        "sha256-OlEjAN6x2lHYvNCn9fSH0RxfbB4XPc5zK8HNY1+zOJI="
+      ]
+    ]
+  },
+  "tracks": {
+    "url": "https://cdn.modrinth.com/data/E8eHF2Yl/versions/CGM0K9KX/tracks_plus-1.0.4.jar",
+    "ranges": [
+      [
+        544208,
+        578344,
+        "sha256-7bjkGVtIdo5lgOSmZP3yuta+ibwGlCSeAqu1e7cl86Y="
+      ]
+    ]
+  },
+  "offroad": {
+    "url": "https://cdn.modrinth.com/data/oWaK0Q19/versions/44pLdPGg/create-aeronautics-bundled-1.21.1-1.3.2.jar",
+    "ranges": [
+      [
+        26473755,
+        27260458,
+        "sha256-XgItdQND+LRvxDMYrtReY+VwZhDhCWrEnIwVhV3bNXU="
+      ]
+    ]
+  },
+  "simulated": {
+    "url": "https://cdn.modrinth.com/data/oWaK0Q19/versions/44pLdPGg/create-aeronautics-bundled-1.21.1-1.3.2.jar",
+    "ranges": [
+      [
+        27260459,
+        33121143,
+        "sha256-ebBhZtJBJwQviaZPIQbXOHSnrK3JF3GyAxLpSO7QI/g="
+      ]
+    ]
+  },
+  "aeronautics": {
+    "url": "https://cdn.modrinth.com/data/oWaK0Q19/versions/44pLdPGg/create-aeronautics-bundled-1.21.1-1.3.2.jar",
+    "ranges": [
+      [
+        1025080,
+        26473754,
+        "sha256-JrKsCocn4lQZ7PYB5HjCmXVcPrRv9gA3Kn/AeShnUEk="
+      ]
+    ]
+  },
+  "aeroworks": {
+    "url": "https://cdn.modrinth.com/data/P26k79kP/versions/6kk7ruR3/aeroworks-1.5.0.jar",
+    "ranges": [
+      [
+        597106,
+        691605,
+        "sha256-p4AyAZWz9sdXMT7lAvi6UB3dY4NFPYmvJY5hswlCAvM="
+      ]
+    ]
+  },
+  "createpropulsion": {
+    "url": "https://cdn.modrinth.com/data/ApkoHNO9/versions/hTnJ29I0/createpropulsion-1.1.4.jar",
+    "ranges": [
+      [
+        648279,
+        751690,
+        "sha256-q4iwS5WwqF22wectRLU3MSeKQi46mZ9KXSIX3mOT7nw="
+      ],
+      [
+        894223,
+        1024192,
+        "sha256-0wFKDviaR4x/0aXAla/p7u7csTj4/VdXEWla1Vt9gxk="
+      ]
+    ]
+  },
+  "create_new_age": {
+    "url": "https://cdn.modrinth.com/data/FTeXqI9v/versions/eQ9rbApE/create-new-age-1.1.7c%2Bneoforge-mc1.21.1.jar",
+    "ranges": [
+      [
+        655348,
+        663023,
+        "sha256-r1nk7Sde3dEId8uUD+fdXyODcdKwcYcJko7W1YPh794="
+      ],
+      [
+        793411,
+        914563,
+        "sha256-EO995PIirq6XoxomqWF8MDQUQfVTVoFODaGcbambTkc="
+      ]
+    ]
+  }
+}

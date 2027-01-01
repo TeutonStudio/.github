@@ -127,18 +127,25 @@ export async function importRepository(url, ref = '', root = '') {
     ids: [...new Set(metadata.flatMap(data => data.ids))], dependencies: metadata.flatMap(data => data.dependencies), blocks, models, textures }
 }
 
-export function createMaterials(mods = [], cache = { get: async () => null, put: async () => {} }, packs = [], original = null) {
+export function createMaterials(mods = [], cache = { get: async () => null, put: async () => {} }, packs = [], original = null, defaults = []) {
   const blocks = { ...vanilla.blocks }, models = { ...vanilla.models }, textures = { ...vanilla.textures }
-  const owners = {}
-  for (const mod of [original,...mods,...packs].filter(Boolean)) {
+  const owners = {}, stillImages = new Set()
+  for (const mod of [...defaults,original,...mods,...packs].filter(Boolean)) {
     Object.assign(blocks, mod.blocks); Object.assign(models, mod.models); Object.assign(textures, mod.textures)
     if(mod===original)Object.assign(textures,vanilla.textures)
+    else if(mod.animated)for(const [id,image] of Object.entries(mod.textures)){
+      if(!mod.animated.has(id))stillImages.add(image)
+    }
     for (const id of Object.keys(mod.blocks)) owners[id] = mod.owners?.[id]||mod.repo
   }
-  const blobs=new Map(),alternates=new Map()
+  const blobs=new Map(),alternates=new Map(),stillUrls=new Set()
   function urlOf(value){
     if(!value||typeof value==='string')return value||null
-    if(!blobs.has(value))blobs.set(value,URL.createObjectURL(value))
+    if(!blobs.has(value)){
+      const url=URL.createObjectURL(value)
+      blobs.set(value,url)
+      if(stillImages.has(value))stillUrls.add(url)
+    }
     return blobs.get(value)
   }
   function texture(id){
@@ -151,6 +158,7 @@ export function createMaterials(mods = [], cache = { get: async () => null, put:
     for(const url of blobs.values())URL.revokeObjectURL(url)
     blobs.clear()
     alternates.clear()
+    stillUrls.clear()
   }
   const memory = new Map()
   const load = async (value,json=true) => {
@@ -261,8 +269,9 @@ export function createMaterials(mods = [], cache = { get: async () => null, put:
     return { block, properties, faces, layers, missing: [...missing], models: variants, multipart: variants.length > 1,
       warning: resolved.some(data => data.loader) ? 'Eigenen Modell-Loader kann der Browser nicht ausführen.' : !faces.some(Boolean) ? 'Dieser Zustand besitzt keine darstellbare Blocktextur (z. B. Entity- oder Spezialmodell).' : '' }
   }
-  const animated=url=>!original?.prefix||!url.startsWith(original.prefix)||original.animated?.has(url)
+  const animated=url=>!stillUrls.has(url)&&(!original?.prefix||!url.startsWith(original.prefix)||original.animated?.has(url))
   return { original,texture,animated,backup:url=>urlOf(alternates.get(url)),dispose,has:id=>Object.hasOwn(blocks,id),
+    withDefaults:sources=>createMaterials(mods,cache,packs,original,sources),
     resolveBlock:(block,properties)=>resolve(null,{block,properties}),
     resolvePart:(block,rotation)=>resolve(null,{block,variant:{model:block,...rotation}}),
     ids: Object.keys(blocks).sort(), owner: id => owners[id] || 'Minecraft 1.21.1 · Faithful 64×', state, resolve }

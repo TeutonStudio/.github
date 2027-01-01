@@ -44,11 +44,14 @@ export function Workspace({ children }) {
     writeQueue.current.then(() => { if (current === revision.current) { setSaved(true); setError('') } }).catch(error => setError(error.message))
   }, [data, canSave])
   const [packs,setPacks]=useState([])
-  const [original,setOriginal]=useState(null)
+  const [original,setOriginal]=useState()
   useEffect(()=>{
     let live=true
-    installedMods().then(pack=>{if(live)setOriginal(pack)})
-    resourceCache.get(packKey).then(saved=>{if(live&&saved)setPacks(saved)}).catch(()=>{})
+    Promise.all([installedMods(),resourceCache.get(packKey).catch(()=>null)]).then(([pack,saved])=>{
+      if(!live)return
+      if(saved)setPacks(saved)
+      setOriginal(pack)
+    })
     return ()=>{live=false}
   },[])
   const catalog = useMemo(() => createMaterials(data?.mods, resourceCache, packs, original), [data?.mods,packs,original])
@@ -65,7 +68,7 @@ export function Workspace({ children }) {
     setRemovedEntry({identity,draftFingerprints,versionIds:removedVersionIds})
   }
   if (!data) return <p className="workspace-status">Gespeicherte Bibliotheken werden geladen …</p>
-  return <Context.Provider value={{ data:namedData, packs, savePacks, update, removeWholeEntry, removedEntry, catalog, openPanel: target => { setTab(target); setPanel(true) } }}>
+  return <Context.Provider value={{ data:namedData, packs, savePacks, update, removeWholeEntry, removedEntry, catalog, resourcesReady:original!==undefined, openPanel: target => { setTab(target); setPanel(true) } }}>
     <div inert={panel ? true : undefined}>{children}
     <div className="workspace-status" role="status">{error || (saved ? 'Im Browser gespeichert' : 'Wird im Browser gespeichert …')}
       {error && <button onClick={() => downloadBackup(data)}>Sicherung exportieren</button>}</div>
@@ -197,7 +200,7 @@ function LibraryPanel({ tab, setTab, onClose }) {
                 <strong>{source.repo}</strong>
                 <small>{source.blockstates} Blockzustände · {source.models} Modelle · {source.textures} Texturen</small>
               </li>)}</ul>
-            </details>:<p className="hint">Keine lokalen Mod-Ressourcen erkannt. Verlinke das Mod-Repository oder wähle die zugehörige JAR.</p>}
+            </details>:<p className="hint">Keine lokalen Mod-Ressourcen erkannt. Für bekannte Blöcke lädt die 3D-Vorschau fehlende Modelle und Texturen von Modrinth und GitHub. Eigene Pakete haben Vorrang.</p>}
           </section>
           <p className="hint">Materialien im Inspektor einer Copycat-Gruppe oder Gebäuderolle zuweisen. Ob ein Block als Copycat-Material zulässig ist, prüft das Spiel.</p><MaterialPicker /></>}
         {tab === 'mods' && <><p>Öffentliches GitHub-Repository verlinken. Blockstates, Texturen, Mod-Metadaten und erkennbare CC-Schnittstellen werden gelesen. Mod-Code wird nicht ausgeführt.</p>

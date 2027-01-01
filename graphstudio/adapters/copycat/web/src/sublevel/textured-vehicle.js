@@ -2,31 +2,7 @@ import * as T from 'three'
 import {vehicleMaterial} from './vehicle-materials.js'
 import {trackNeighbors} from './track-models.js'
 import {bakeLayers} from './model-geometry.js'
-
-const images=new WeakMap()
-function cachedImages(library){
-  if(!images.has(library))images.set(library,new Map())
-  const cache=images.get(library)
-  return url=>{
-    if(!cache.has(url)){
-      if(cache.size>=128)cache.delete(cache.keys().next().value)
-      cache.set(url,new T.ImageLoader().loadAsync(url).catch(()=>{cache.delete(url);return null}))
-    }
-    return cache.get(url)
-  }
-}
-
-function texture(image,animated){
-  const map=new T.Texture(image)
-  map.colorSpace=T.SRGBColorSpace
-  map.magFilter=T.NearestFilter
-  map.minFilter=T.NearestMipmapNearestFilter
-  // Minecraft animated sprites are stacked vertically. Show their first frame.
-  map.repeat.y=animated?Math.min(1,image.width/image.height):1
-  map.offset.y=1-map.repeat.y
-  map.needsUpdate=true
-  return map
-}
+import {blockTexture,imageLoader} from '../preview-textures.js'
 
 // BoxGeometry uses +X,-X,+Y,-Y,+Z,-Z, CylinderGeometry uses the wall and two caps.
 function surfaces(mesh,plan){
@@ -41,8 +17,8 @@ function surfaces(mesh,plan){
   })
 }
 
-export async function textureVehicle(entries,{library,live,render,warn,dispose,loadImage=cachedImages(library)}){
-  const groups=new Map(),maps=new Map(),pending=new Map(),materials=new Map(),missing=new Set()
+export async function textureVehicle(entries,{library,live,render,warn,dispose,loadImage}){
+  const groups=new Map(),maps=new Map(),materials=new Map(),missing=new Set()
   const neighbor=trackNeighbors(entries)
   for(const entry of entries){
     const {block,state,data}=entry.cell
@@ -52,18 +28,9 @@ export async function textureVehicle(entries,{library,live,render,warn,dispose,l
     groups.get(key).push(entry)
   }
   if(!live())return
-  const prepare=url=>{
-    if(!url)return null
-    if(!pending.has(url))pending.set(url,Promise.resolve().then(()=>loadImage(url)).catch(()=>null)
-      .then(image=>{
-        if(image||!live())return image
-        const offline=library.backup?.(url)
-        return offline&&offline!==url?prepare(offline):null
-      }))
-    return pending.get(url)
-  }
+  const prepare=imageLoader(library,live,loadImage)
   function material(url,img,{selected,conflict}){
-    if(!maps.has(url))maps.set(url,texture(img,library.animated(url)))
+    if(!maps.has(url))maps.set(url,blockTexture(img,library.animated(url)))
     const map=maps.get(url),id=[map.id,selected,conflict].join('/')
     if(!materials.has(id))materials.set(id,new T.MeshLambertMaterial({
       map,alphaTest:.1,color:conflict?0xff7777:0xffffff,
@@ -85,7 +52,10 @@ export async function textureVehicle(entries,{library,live,render,warn,dispose,l
     const baked=bakeLayers(plan.layers,()=>missing.add(cell.block))
     if(baked.length){
       const loaded=await Promise.all(baked.map(batch=>prepare(batch.url)))
-      if(live()&&loaded.every(Boolean)){
+      if(live()&&loaded.some(Boolean)){
+        baked.forEach(({geometry},i)=>{
+          if(!loaded[i]){geometry.dispose();missing.add(cell.block)}
+        })
         for(const entry of group){
           for(const child of [...entry.part.children]){
             if(child===entry.picker)continue
@@ -93,7 +63,7 @@ export async function textureVehicle(entries,{library,live,render,warn,dispose,l
             dispose(child)
           }
           baked.forEach(({geometry,url},i)=>{
-            entry.part.add(new T.Mesh(geometry,material(url,loaded[i],entry)))
+            if(loaded[i])entry.part.add(new T.Mesh(geometry,material(url,loaded[i],entry)))
           })
         }
         redraw()
