@@ -121,8 +121,10 @@ export const operationIcons = {
   NOT:'not', IMPLIES:'implies', EQUIVALENT:'equivalent',
 }
 export const typeIcons = {
+  NO_OUTPUT:'none',LUA_CHUNK:'program',LUA_BLOCK:'collection',LUA_STATEMENT:'script',LUA_EXPRESSION:'number',
+  LUA_NAME:'name',LUA_PART:'input',LUA_LINK:'graph',
   HANDLE:'output', TABLE:'collection', NIL:'none', ANY:'property', CALL_RESULT:'input',
- PROGRAM:'program',SCRIPT:'script',NUMBER:'number',STRING:'name',
+ VEHICLE_BLOCK:'cube',VEHICLE_SIDE:'segment',SUBLEVEL:'structure',PROGRAM:'program',SCRIPT:'script',NUMBER:'number',STRING:'name',
  VALUE:'select',all:'collection',
   COPYCAT:'cube', COUNT:'count', ROOF_TEMPLATE:'roofTemplate', INT:'number', BOOLEAN:'boolean', POSITION:'position', ROTATION:'rotate', MIRRORING:'mirror', TRANSFORMATION:'transform',
   WALL:'segment', AREA:'area', ROOM:'room', STOREY:'storey', BUILDING:'building', FLOOR:'floor', CEILING:'ceiling',
@@ -152,7 +154,7 @@ export const fixedChoices = {
   role:{wall:'segment',frame:'frame',glass:'glass',roof:'roof',gable:'gable',trim:'trim'},
   preview:{all:'building',walls:'segment',floor:'floor',ceiling:'ceiling',roof:'roof'},
   capability:{all:'collection',yes:'check',no:'cross',unknown:'property'},
-  category:{all:'collection',aeroworks:'program',script:'script',sources:'cube',copycat:'cube',segments:'segment',building:'building',layouts:'area',values:'number',landscape:'garden'},
+  category:{all:'collection',sublevel:'structure',aeroworks:'program',script:'script',sources:'cube',copycat:'cube',segments:'segment',building:'building',layouts:'area',values:'number',landscape:'garden'},
   sort:{category:'category',name:'name',output:'output',inputs:'inputs',family:'family'},
   grouping:{property:'property',none:'none',output:'output',inputs:'inputs',family:'family',category:'category'},
   direction:{asc:'ascending',desc:'descending',false:'ascending',true:'descending'}, filterDirection:{input:'input',output:'output'},
@@ -163,7 +165,7 @@ export const fixedChoices = {
   luaReceiver:{peripheral:'input',nickname:'name',global:'program',module:'script'},
   redstoneSide:{left:'west',right:'east',front:'boundary',back:'cube',top:'north',bottom:'south'},
   conditionCount:{one:'boolean',two:'family'},
-  examples:{0:'cutout',1:'rotatedDifference',2:'material',3:'building',4:'column',5:'roofPeak',6:'eave',7:'lBuilding',8:'basement',9:'program'},
+  examples:{0:'cutout',1:'rotatedDifference',2:'material',3:'building',4:'column',5:'roofPeak',6:'eave',7:'lBuilding',8:'basement',9:'program',10:'structure'},
 }
 const typeColors={COPYCAT:'#38bdf8',INT:'#a78bfa',BOOLEAN:'#f9a8d4',POSITION:'#fb923c',ROTATION:'#f472b6',MIRRORING:'#2dd4bf',TRANSFORMATION:'#f2c66d',WALL:'#f59e0b',AREA:'#84cc16',ROOM:'#22c55e',STOREY:'#e2e8f0',ROOF:'#c084fc'}
 const descriptor=(kind,extra={})=>({kind,...extra})

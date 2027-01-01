@@ -1,4 +1,5 @@
 import {acceptsSyntax, checkSyntaxNode, exportLuaSyntax, isLuaSyntax, newSyntax, syntaxDefinition, syntaxKinds, syntaxPalette, syntaxPorts} from './lua-syntax.js'
+import {checkProject} from './sublevel/engine.js'
 import * as native from './generated/engine.mjs'
 import {catalog,definitionFor,portsFor,newNode as luaNode,compile,validateGraph,compatible} from './lua-graph.mjs'
 
@@ -6,9 +7,13 @@ import {catalog,definitionFor,portsFor,newNode as luaNode,compile,validateGraph,
 // transient: only this document may be stored, versioned or exported as a card.
 export const STUDIO_FORMAT='graphstudio.graph'
 export const isScript=node=>node?.kind?.startsWith('LUA_')===true
+export const isCheck=node=>node?.kind==='ERROR'
+export const isStudioNode=node=>isScript(node)||isCheck(node)
 export const isProgram=node=>node?.resultType==='PROGRAM'
+export const isSublevel=node=>node?.resultType==='SUBLEVEL'
+export const hasScriptPort=node=>isProgram(node)||isSublevel(node)
 export const resultOf=document=>document.graph.nodes.find(n=>n.resultType!=null)
-export const isStudio=document=>document?.format===STUDIO_FORMAT || document?.graph?.nodes.some(n=>isScript(n)||isProgram(n))
+export const isStudio=document=>document?.format===STUDIO_FORMAT || document?.graph?.nodes.some(n=>isStudioNode(n)||hasScriptPort(n))
 const shared=new Set(['INT','COUNT','BOOLEAN','POSITION'])
 const declarativeKinds=Object.keys(catalog).filter(k=>k!=='RESULT'&&!shared.has(k)).map(k=>'LUA_'+k)
 export const scriptKinds=[...declarativeKinds,...syntaxPalette]
@@ -31,9 +36,9 @@ export function markStudio(document) {
 export function geometryDocument(document) {
  if(!isStudio(document))return document
  const root=resultOf(document)
- const fallback=isProgram(root)?root.studioGeometryResult||document.studio?.geometryResult:null
+ const fallback=hasScriptPort(root)?root.studioGeometryResult||document.studio?.geometryResult:null
  const fresh=()=>({...native.starterCard().graph.nodes.find(n=>n.resultType),id:root.id,x:root.x,y:root.y})
- const nodes=document.graph.nodes.filter(n=>!isScript(n)).map(n=>isProgram(n)?{...(fallback||fresh()),id:n.id,x:n.x,y:n.y}:n)
+ const nodes=document.graph.nodes.filter(n=>!isStudioNode(n)).map(n=>hasScriptPort(n)?{...(fallback||fresh()),id:n.id,x:n.x,y:n.y}:n)
  const {format,studio,...rest}=document
  return {...rest,graph:{...document.graph,nodes,nodeGroups:(document.graph.nodeGroups||[]).filter(g=>!g.studio)}}
 }
@@ -41,10 +46,10 @@ export function restoreGeometry(document,after) {
  if(!isStudio(document))return after
  const nativeNodes=new Map(after.graph.nodes.map(n=>[n.id,n])),oldRoot=resultOf(document)
  const nodes=document.graph.nodes.flatMap(n=>{
-  if(isScript(n))return [n]
+  if(isStudioNode(n))return [n]
   const updated=nativeNodes.get(n.id);nativeNodes.delete(n.id)
   if(!updated)return []
-  return [isProgram(n)?{...n,x:updated.x,y:updated.y,studioGeometryResult:updated}:{...n,...updated}]
+  return [hasScriptPort(n)?{...n,x:updated.x,y:updated.y,studioGeometryResult:updated}:{...n,...updated}]
  })
  nodes.push(...nativeNodes.values())
  const ids=new Set(nodes.map(n=>n.id))
@@ -53,7 +58,8 @@ export function restoreGeometry(document,after) {
 }
 export function mergeGraph(document,graph) {return restoreGeometry(document,{...geometryDocument(document),graph}).graph}
 export function scriptEntry(node) {
- if(isProgram(node))return {node,outputType:'PROGRAM',producedType:'PROGRAM',ports:[{id:'resultSource',name:node.luaOutput?'Lua-Quelle':'Skript',source:node.resultSource||'',types:[node.luaOutput || 'SCRIPT'],accepts:node.luaOutput?[]:declarativeKinds.filter(k=>catalog[k.slice(4)].output==='SCRIPT')} ]}
+ if(isCheck(node))return {node,outputType:null,hasOutput:false,ports:[{id:'condition',name:'Fehler wenn',types:['BOOLEAN'],staticOnly:true,source:node.scriptInputs.condition||''}]}
+ if(hasScriptPort(node))return {node,outputType:node.resultType,producedType:node.resultType,ports:[{id:'resultSource',name:isSublevel(node)?'Pultprogramm':node.luaOutput?'Lua-Quelle':'Skript',source:node.resultSource||'',types:[node.luaOutput || 'SCRIPT'],accepts:node.luaOutput?[]:declarativeKinds.filter(k=>catalog[k.slice(4)].output==='SCRIPT')} ]}
  return {node,outputType:scriptDefinition(node).output,ports:scriptPorts(node).map(p=>({id:p.id,name:p.label,source:node.scriptInputs?.[p.id]||'',types:[p.type],accepts:[]}))}
 }
 export function studioEntries(document) {
@@ -61,11 +67,11 @@ export function studioEntries(document) {
  const originals=new Map(document.graph.nodes.map(node=>[node.id,node]))
  return rows.map(row=>{
   const original=originals.get(row.node.id)
-  if(isProgram(original))return scriptEntry(original)
+  if(hasScriptPort(original))return scriptEntry(original)
   if(original?.studioFourWay===true)return {...row,node:{...row.node,studioFourWay:true}}
   return row
  })
-  .concat(document.graph.nodes.filter(isScript).map(scriptEntry))
+  .concat(document.graph.nodes.filter(isStudioNode).map(scriptEntry))
 }
 export function acceptsStudio(port,entry) {
  const from=entry?.outputType
@@ -74,17 +80,22 @@ export function acceptsStudio(port,entry) {
 export function validateStudio(document) {
  if(!isStudio(document))return document
  markStudio(document)
+ if(document.studio?.sublevel)checkProject(document.studio.sublevel)
  const sources=document.studio?.referenceSources
  if(sources!==undefined) {
   if(!sources || typeof sources!=='object' || Array.isArray(sources) || Object.keys(sources).length>500)fail('Ungültige Graphreferenz-Quellen')
   for(const [key,source]of Object.entries(sources))if(!source || typeof source.documentId!=='string' || !Number.isSafeInteger(source.version) || source.version<1 || key!==`${source.documentId}@${source.version}` || !source.document?.graph || !Array.isArray(source.document.graph.nodes))fail('Ungültige eingebettete Graphversion: '+key)
  }
- if(document.studio?.luaSource && !document.graph.nodes.some(node=>isProgram(node) && node.luaOutput===document.studio.luaSource.output))fail('Der importierte Lua-Graph benötigt einen passenden Lua-Ergebnisknoten')
+ if(document.studio?.luaSource && !document.graph.nodes.some(node=>hasScriptPort(node) && node.luaOutput===document.studio.luaSource.output))fail('Der importierte Lua-Graph benötigt einen passenden Lua-Ergebnisknoten')
  if(!Array.isArray(document.graph.nodes)||document.graph.nodes.length>1024)fail('Höchstens 1024 Knoten pro Graphkarte')
  const nodes=new Map()
  for(const n of document.graph.nodes) {
   if(!n?.id||nodes.has(n.id)||!Number.isFinite(n.x)||!Number.isFinite(n.y))fail('Ungültige oder doppelte Knotenkennung')
   nodes.set(n.id,n)
+  if(isCheck(n)){
+   if(typeof n.message!=='string'||!n.scriptInputs||typeof n.scriptInputs!=='object'||Array.isArray(n.scriptInputs)||
+     Object.entries(n.scriptInputs).some(([port,id])=>port!=='condition'||typeof id!=='string'))fail('Ungültiger Fehlerknoten')
+  }
   if(isScript(n)) {
    if(!(scriptKinds.includes(n.kind)||isLuaSyntax(n))||!n.params||typeof n.params!=='object'||Array.isArray(n.params))fail('Ungültiger Skriptknoten')
    if(isLuaSyntax(n))checkSyntaxNode(n)
@@ -106,9 +117,10 @@ export function validateStudio(document) {
    if(!source)fail('Fehlende Quellreferenz: '+port.source)
    // Keep the native draft behavior for conditionals with an unresolved type.
    const unresolvedNativeCondition=source.outputType==null && source.node.kind==='CONDITIONAL'
-     && !isScript(row.node) && !isProgram(row.node) && port.accepts?.includes('CONDITIONAL')
+     && !isScript(row.node) && !hasScriptPort(row.node) && port.accepts?.includes('CONDITIONAL')
    if(!unresolvedNativeCondition && !acceptsStudio(port,source))fail('Inkompatible Verbindung: '+(port.name||port.id))
-   if(!isScript(row.node)&&!isProgram(row.node)&&isScript(source.node))fail('Laufzeitabhängige Skriptwerte können keine statische Geometrie speisen')
+   if(isCheck(row.node)&&source.outputType!=='BOOLEAN')fail('Fehler wenn erwartet einen Wahrheitswert')
+   if(!isScript(row.node)&&!hasScriptPort(row.node)&&isScript(source.node))fail('Laufzeitabhängige Skriptwerte können keine statische Geometrie speisen')
    visit(source.node.id)
   }
   active.delete(id);done.add(id)
@@ -116,26 +128,68 @@ export function validateStudio(document) {
  for(const id of byId.keys())visit(id)
  return document
 }
-export function selectProgram(document) {
+export function selectProgram(document,resultType='PROGRAM') {
  const root=resultOf(document)
- if(isProgram(root))return document
- return markStudio({...document,graph:{...document.graph,nodes:document.graph.nodes.map(n=>n.id===root.id?{...n,studioGeometryResult:clone(root),kind:'RESULT',resultType:'PROGRAM',resultMode:'VALUE',resultSource:root.studioProgramSource||document.studio?.programSource||'',inputs:[]}:n)}})
+ if(hasScriptPort(root))return markStudio({...document,graph:{...document.graph,nodes:document.graph.nodes.map(n=>n===root?{...root,resultType}:n)}})
+ return markStudio({...document,graph:{...document.graph,nodes:document.graph.nodes.map(n=>n.id===root.id?{...n,studioGeometryResult:clone(root),kind:'RESULT',resultType,resultMode:'VALUE',resultSource:root.studioProgramSource||document.studio?.programSource||'',inputs:[]}:n)}})
 }
+export const selectSublevel=document=>selectProgram(document,'SUBLEVEL')
 export function leaveProgram(document) {
- if(!isProgram(resultOf(document)))return document
+ if(!hasScriptPort(resultOf(document)))return document
  const projected=geometryDocument(document)
- return markStudio({...projected,studio:{schema:1,...document.studio},graph:{...projected.graph,nodes:[...projected.graph.nodes.map(n=>n.id===resultOf(document).id?{...n,studioProgramSource:resultOf(document).resultSource||''}:n),...document.graph.nodes.filter(isScript)],nodeGroups:document.graph.nodeGroups}})
+ return markStudio({...projected,studio:{schema:1,...document.studio},graph:{...projected.graph,nodes:[...projected.graph.nodes.map(n=>n.id===resultOf(document).id?{...n,studioProgramSource:resultOf(document).resultSource||''}:n),...document.graph.nodes.filter(isStudioNode)],nodeGroups:document.graph.nodeGroups}})
 }
 
 // Only reachable SCRIPT nodes are lowered. Shared static values are evaluated
 // by the pinned Kotlin evaluator, preserving its overflow/division/unit rules.
 export const sharedValueForPack=(document,library,id)=>native.sharedGraphValue(geometryDocument(document),library,id)
 
+// A check is a sink, independent of the value returned from the function.
+// Frozen reference groups have their own remapped inputs and checks. Only
+// referenced groups needed by the requested result may block that result.
+export function checkDiagnostics(document,library,selected=''){
+ const checks=document.graph.nodes.filter(isCheck)
+ if(!checks.length)return []
+ const groups=(document.graph.nodeGroups||[]).filter(g=>g.studio&&g.libraryReference)
+ const owner=new Map(groups.flatMap(g=>g.nodes.map(id=>[id,g])))
+ const byId=new Map(studioEntries(document).map(row=>[row.node.id,row]))
+ const needed=new Set(),visited=new Set(),pending=[selected||resultOf(document)?.id]
+ const includeChecks=group=>{for(const n of checks)if(owner.get(n.id)===group)pending.push(n.id)}
+ if(!selected||selected===resultOf(document)?.id)includeChecks(undefined)
+ while(pending.length){
+  const id=pending.pop()
+  if(!id||visited.has(id))continue
+  visited.add(id)
+  const group=owner.get(id)
+  if(group&&!needed.has(group)){needed.add(group);includeChecks(group)}
+  for(const port of byId.get(id)?.ports||[])if(port.source)pending.push(port.source)
+ }
+ const projected=geometryDocument(document),values=new Map()
+ return checks.flatMap(n=>{
+  const id=n.scriptInputs.condition
+  if(!id)return []
+  const group=owner.get(n.id)
+  let message
+  try{
+   if(!values.has(id))values.set(id,native.sharedGraphValue(projected,library||{forms:{},modules:{}},id))
+   const test=values.get(id)
+   if(test.type!=='BOOLEAN')fail('Fehler wenn erwartet einen Wahrheitswert')
+   if(!test.value)return []
+   message=n.message.trim()||'Ungültiges Argument'
+  }catch(error){message='Fehler in der Bedingung · '+error.message}
+  return [{nodeId:n.id,blocking:visited.has(n.id),message:group?group.name+' · '+message:message}]
+ })
+}
+export function checkArguments(document,library,selected){
+ const error=checkDiagnostics(document,library,selected).find(d=>d.blocking)
+ if(error)fail(error.message)
+}
+
 export function luaProjection(document,library={forms:{},modules:{}},selected='') {
  validateStudio(document)
  const entries=new Map(studioEntries(document).map(r=>[r.node.id,r])),root=resultOf(document)
  const selectedEntry=selected&&entries.get(selected)
- const target=selectedEntry&&isScript(selectedEntry.node)?selectedEntry.node.id:isProgram(root)?root.resultSource:''
+ const target=selectedEntry&&isScript(selectedEntry.node)?selectedEntry.node.id:hasScriptPort(root)?root.resultSource:''
  if(!target)fail('Skript am Ergebnisknoten verbinden')
  const nodes=[],edges=[],seen=new Set(),reserved=new Set(document.graph.nodes.map(n=>n.id))
  const fresh=prefix=>{let id=prefix;while(reserved.has(id))id+='_';reserved.add(id);return id}
@@ -165,6 +219,8 @@ export function luaProjection(document,library={forms:{},modules:{}},selected=''
  return {format:'graphstudio.declarative-lua',schema:1,id:document.id||'graph',name:document.name,nodes,edges}
 }
 export const compileStudio=(document,library,selected,resolve)=>{
+ checkArguments(document,library,selected)
+ if(isSublevel(resultOf(document)))document=selectProgram(document)
  if(document.studio?.luaSource || isLuaSyntax(document.graph.nodes.find(node=>node.id===selected))) {
   return exportLuaSyntax(document,{selected,resolve})
  }
@@ -207,7 +263,8 @@ export function importScript(graph) {
  }
  return validateStudio(markStudio({...base,id:graph.id,name:graph.name,studio:{schema:1,geometryResult:backup},graph:{...base.graph,nodes:[...nativeNodes,...scripts,program]}}))
 }
-export function exportGeometry(document) {
- if(isProgram(resultOf(document)))fail('Für Geometrie-JSON zuerst einen Geometrie-Ergebnistyp wählen')
+export function exportGeometry(document,library) {
+ checkArguments(document,library)
+ if(hasScriptPort(resultOf(document)))fail('Für Geometrie-JSON zuerst einen Geometrie-Ergebnistyp wählen')
  return native.exportDocument(true,geometryDocument(document))
 }

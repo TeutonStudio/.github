@@ -115,6 +115,11 @@ function NumberGrid({ entries, keys, ranges, update, prefix, scale = 1, unit = '
 }
 
 export function NodeFields({ mode, node, document, edit, library, onChooseCopycat, onImportCopycat, onInspectNode }) {
+  if(node.kind==='ERROR')return <>
+    <label>Fehlermeldung<textarea rows={3} value={node.message} placeholder="Ungültiges Argument"
+      onChange={e=>edit({message:e.target.value})}/></label>
+    <p className="hint">Verbinde einen Wahrheitswert mit „Fehler wenn“. Bei wahr stoppt die Ausgabe mit deiner Meldung. Ein offener Eingang lässt die Prüfung aus.</p>
+  </>
   if(isScript(node))return <ScriptFields node={node} edit={edit}/>
   const field = (key, label, options, type, min, max) =>
     <Field key={key} label={label} value={node[key]} onChange={value => edit({ [key]: value })} {...{ options, type, min, max }} iconDomain={({rotationAxis:'axis',quarterTurns:'angle',materialMode:'MaterialMode',materialGroup:'group',previewGroup:'group',preview:'preview'})[key] || 'node'} iconContext={{empty:key==='materialGroup'?'first':'all'}} />

@@ -1,4 +1,4 @@
-import {describeNode,newNode,authoringBuildingNode,graphModels} from './studio-engine.mjs'
+import {describeNode,newNode,authoringBuildingNode} from './studio-engine.mjs'
 import {categoryOfNode,describeCatalogNode,nodeCategories} from './node-catalog.js'
 import {semanticType,portStyle} from './port-styles.js'
 import {operatorFamily} from './operator-families.js'
@@ -14,15 +14,22 @@ export function nodePreview(mode,kind,patch={}) {
   const terminals=building
     ? [newNode(true,'SEGMENT','empty_wall',0,0,true),newNode(true,'BUILDING','result',0,0,true)]
     : [newNode(false,'OUTPUT','result',0,0)]
-  const inspected={mode,...describeNode(building,{schema:building?2:3,palette:{wall:'minecraft:stone'},graph:{schema:Math.max(...(building?graphModels().buildingSchemas:graphModels().copycatSchemas)),nodes:[...terminals,node]}},node.id)}
+  const inspected={mode,...describeNode(building,{schema:building?2:3,palette:{wall:'minecraft:stone'},graph:{schema:Math.max(...(building?model.buildingSchemas:model.copycatSchemas)),nodes:[...terminals,node]}},node.id)}
+  if(inspected.hasOutput===false)return {...inspected,outputType:'NO_OUTPUT'}
   if(kind==='POSITION_X')return {...inspected,node:{...inspected.node,kind:'POSITION_X'},outputType:'INT',outputs:['X','Y','Z'].map(axis=>({id:axis,name:axisLabel(axis),type:'INT'}))}
   return inspected
 }
 
-export function pickerEntries(kinds,mode,labels,properties,operations={},drafts={}) {
+export function pickerEntries(kinds,mode,labels,properties,operations={},drafts={},onFailure) {
   const seen=new Set()
   const describe=(kind,label,family,search)=>{
-    const preview=nodePreview(mode,kind,drafts[kind])
+    let preview
+    try {preview=nodePreview(mode,kind,drafts[kind])}
+    catch(error){
+      if(!onFailure)throw error
+      onFailure(kind,error)
+      return null
+    }
     return {kind,family,search,label,category:categoryOfNode(kind),description:describeCatalogNode(kind),preview,
       output:semanticType(preview.outputType),inputs:preview.ports.length,variable:inputListEnabled(properties[kind]),available:properties[kind]?.available!==false}
   }
@@ -31,16 +38,17 @@ export function pickerEntries(kinds,mode,labels,properties,operations={},drafts=
       if(seen.has('condition'))return []
       seen.add('condition')
       const modes=conditionModes.filter(([kind])=>kinds.includes(kind))
-      const variants=modes.map(([kind])=>describe(kind,conditionName,'condition','Bedingung Bedingte Abbildung Wert Geometrie Skript'))
+      const variants=modes.map(([kind])=>describe(kind,conditionName,'condition','Bedingung Bedingte Abbildung Wert Geometrie Skript')).filter(Boolean)
+      if(!variants.length)return []
       const selected=variants.find(entry=>entry.kind===operations.condition) || variants[0]
-      return [{...selected,variants,modeOptions:modes}]
+      return [{...selected,variants,modeOptions:modes.filter(([k])=>variants.some(v=>v.kind===k))}]
     }
     const family=operatorFamily(mode,candidate)
     if(family && seen.has(family.id)) return []
     if(family) seen.add(family.id)
     const kind=family ? operations[family.id] || family.operations[0][0] : candidate
     return [describe(kind,family?.label || labels[kind] || kind,family?.id,family?.operations.map(([kind,label])=>`${kind} ${label}`).join(' '))]
-  })
+  }).filter(Boolean)
 }
 
 export function selectPickerEntries(entries,{query='',category='all',output='all',capability='all',sort='name',direction='asc'}={}) {

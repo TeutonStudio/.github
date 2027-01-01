@@ -1,3 +1,4 @@
+import {packKey,maxPackSize,readPack,installedMods} from './resource-packs.js'
 import { IconSelect } from './IconSelect.jsx'
 import { DeleteDialog } from './FileDialog.jsx'
 import { deleteWholeEntry, groupVersions } from './version-groups.js'
@@ -42,7 +43,20 @@ export function Workspace({ children }) {
     writeQueue.current = writeQueue.current.catch(() => {}).then(async () => { storedRevision.current = await saveWorkspace(data, storedRevision.current); lastSavedData.current = data })
     writeQueue.current.then(() => { if (current === revision.current) { setSaved(true); setError('') } }).catch(error => setError(error.message))
   }, [data, canSave])
-  const catalog = useMemo(() => createMaterials(data?.mods, resourceCache), [data?.mods])
+  const [packs,setPacks]=useState([])
+  const [original,setOriginal]=useState(null)
+  useEffect(()=>{
+    let live=true
+    installedMods().then(pack=>{if(live)setOriginal(pack)})
+    resourceCache.get(packKey).then(saved=>{if(live&&saved)setPacks(saved)}).catch(()=>{})
+    return ()=>{live=false}
+  },[])
+  const catalog = useMemo(() => createMaterials(data?.mods, resourceCache, packs, original), [data?.mods,packs,original])
+  useEffect(()=>()=>catalog.dispose(),[catalog])
+  async function savePacks(next){
+    await resourceCache.put(packKey,next)
+    setPacks(next)
+  }
   const namedData = useMemo(() => data && namedWorkspace(data), [data])
   const update = callback => {const next=callback(currentData.current);currentData.current=next;setData(next);return next}
   const removeWholeEntry = (group, versionIds, hasDraft) => {
@@ -51,7 +65,7 @@ export function Workspace({ children }) {
     setRemovedEntry({identity,draftFingerprints,versionIds:removedVersionIds})
   }
   if (!data) return <p className="workspace-status">Gespeicherte Bibliotheken werden geladen …</p>
-  return <Context.Provider value={{ data:namedData, update, removeWholeEntry, removedEntry, catalog, openPanel: target => { setTab(target); setPanel(true) } }}>
+  return <Context.Provider value={{ data:namedData, packs, savePacks, update, removeWholeEntry, removedEntry, catalog, openPanel: target => { setTab(target); setPanel(true) } }}>
     <div inert={panel ? true : undefined}>{children}
     <div className="workspace-status" role="status">{error || (saved ? 'Im Browser gespeichert' : 'Wird im Browser gespeichert …')}
       {error && <button onClick={() => downloadBackup(data)}>Sicherung exportieren</button>}</div>
@@ -112,11 +126,26 @@ function MaterialPicker({ value, onChoose, onCancel }) {
   </div>
 }
 function LibraryPanel({ tab, setTab, onClose }) {
-  const { data, update, catalog } = useWorkspace()
+  const { data, update, catalog, packs, savePacks } = useWorkspace()
   const [url, setUrl] = useState(''), [ref, setRef] = useState(''), [root, setRoot] = useState('')
   const [busy, setBusy] = useState(false), [error, setError] = useState('')
   const [deleteEntry,setDeleteEntry]=useState(null)
   const input = useRef(null)
+  async function importPacks(event){
+    const files=[...event.target.files]
+    event.target.value=''
+    if(!files.length)return
+    setBusy(true);setError('')
+    try{
+      let next=packs
+      for(const file of files){
+        if(file.size>maxPackSize)throw Error('Ressourcenpaket größer als 128 MiB')
+        const pack=readPack(new Uint8Array(await file.arrayBuffer()),file.name)
+        next=[...next.filter(p=>p.repo!==file.name),pack]
+      }
+      await savePacks(next)
+    }catch(error){setError(error.message)}finally{setBusy(false)}
+  }
   const importMod = async (source = null) => {
     setBusy(true); setError('')
     try { const mod = await importRepository(source?.url || url, source?.ref || ref, source?.root || root)
@@ -153,6 +182,23 @@ function LibraryPanel({ tab, setTab, onClose }) {
       <nav className="library-tabs" aria-label="Bibliothek auswählen">{[['materials', 'Materialien'], ['mods', 'Verlinkte Mods'], ['saved', 'Gespeicherte Inhalte']].map(([id, name]) => <button key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>{name}</button>)}</nav>
       <div className="library-content">
         {tab === 'materials' && <><p>{catalog.ids.length} Blöcke. Texturen für Minecraft 1.21.1: <a href={FAITHFUL} target="_blank" rel="noreferrer">Faithful 64× Java</a> von <a href="https://faithfulpack.net" target="_blank" rel="noreferrer">Faithful Resource Pack</a> · <a href="https://faithfulpack.net/license" target="_blank" rel="noreferrer">Lizenz</a>.</p>
+          <section className="pack-list">
+            <h3>Lokale Ressourcenpakete</h3>
+            <p>ZIP-Pakete und Mod-JARs ergänzen die verlinkten Repositories. Das zuletzt geladene Paket hat Vorrang. Die Dateien bleiben im Browser und sind von der Graph-Sicherung getrennt.</p>
+            <label>Ressourcenpakete laden <input type="file" accept=".zip,.jar" multiple disabled={busy} onChange={importPacks}/></label>
+            {packs.map(pack=><div key={pack.repo} className="button-row"><strong>{pack.repo}</strong>
+              <small>{Object.keys(pack.textures).length} Texturen · {Object.keys(pack.blocks).length} Blockzustände</small>
+              <button disabled={busy} onClick={()=>savePacks(packs.filter(p=>p!==pack)).catch(e=>setError(e.message))}>Entfernen</button>
+            </div>)}
+            {catalog.original?<details className="mod-sources">
+              <summary>{catalog.original.sources.length} lokale Ressourcenquellen · {Object.keys(catalog.original.textures).length} Texturen</summary>
+              <p className="hint">Modelle und Texturen lädt Graphstudio bei Bedarf aus den aufgelisteten JARs. Verlinkte Repositories und manuell gewählte Pakete haben Vorrang.</p>
+              <ul>{catalog.original.sources.map(source=><li key={source.repo}>
+                <strong>{source.repo}</strong>
+                <small>{source.blockstates} Blockzustände · {source.models} Modelle · {source.textures} Texturen</small>
+              </li>)}</ul>
+            </details>:<p className="hint">Keine lokalen Mod-Ressourcen erkannt. Verlinke das Mod-Repository oder wähle die zugehörige JAR.</p>}
+          </section>
           <p className="hint">Materialien im Inspektor einer Copycat-Gruppe oder Gebäuderolle zuweisen. Ob ein Block als Copycat-Material zulässig ist, prüft das Spiel.</p><MaterialPicker /></>}
         {tab === 'mods' && <><p>Öffentliches GitHub-Repository verlinken. Blockstates, Texturen, Mod-Metadaten und erkennbare CC-Schnittstellen werden gelesen. Mod-Code wird nicht ausgeführt.</p>
           <form onSubmit={event => { event.preventDefault(); importMod() }}><label>Mod-Repository<input type="url" required placeholder="https://github.com/Autor/Mod" value={url} onChange={event => setUrl(event.target.value)} /></label>

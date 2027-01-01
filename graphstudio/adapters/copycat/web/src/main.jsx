@@ -8,7 +8,7 @@ import { Modal } from './Modal.jsx'
 import {sameSource} from './reference-sources.js'
 import {availableVersions,referenceAt,resolveReference,workingEntry} from './reference-navigation.js'
 import sharedCountExample from './examples/shared-count.json'
-import {isScript,isProgram,isStudio,exportGeometry,compileStudio} from './studio-graph.js'
+import {isScript,checkDiagnostics,isProgram,isSublevel,selectSublevel,hasScriptPort,isStudio,exportGeometry,compileStudio} from './studio-graph.js'
 import {freezeLuaSources,isLuaSyntax,luaDraftResolver} from './lua-syntax.js'
 import {LuaNodeSearch} from './LuaNodeSearch.jsx'
 import {LuaPreview,downloadLua} from './LuaPreview.jsx'
@@ -33,6 +33,11 @@ import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState
 import { createRoot } from 'react-dom/client'
 import { Background, Controls, MiniMap, useUpdateNodeInternals } from '@xyflow/react'
 import { GraphCanvas } from './GraphCanvas.jsx'
+import {useVehicleGraph} from './sublevel/Designer.jsx'
+import {BlockNode} from './sublevel/BlockNode.jsx'
+import {vehicleEntries,isPart,resultHandle,removeCardSources} from './sublevel/workbench.js'
+import {connectCount} from './sublevel/card-wiring.js'
+import {trackRowCard} from './sublevel/examples.js'
 import '@xyflow/react/dist/style.css'
 import { graphParameters,orderGraphParameters,editNativeGroup, previewGraph, adaptRectangles, newNode, starterBuilding } from './studio-engine.mjs'
 import { promoteNumbers, applyWires, connections, formGroups, inspect, editNode, model, position, protectedNode, readGraph, replaceNodes, validateLibrary, writeGraph } from './model.js'
@@ -79,7 +84,8 @@ const examples = {
     ['Aussparung', formExample], ['Rotation und Differenz', formRotation], ['Materialgruppen', formMaterials]
   ],
   building: [
-    ['Aussparung',formExample], ['Rotation und Differenz',formRotation], ['Materialgruppen',formMaterials], ['Gebäude aus Copycats', buildingAssembly], ['Rotationssegment · Säule', buildingRotationSegment], ['Dachspitze bei ungerader Breite', buildingRoofPeak], ['Dachendkante parallel zum First', buildingRoofEave], ['L-förmiges Gebäude', buildingExample], ['Gebäude mit Kellern', buildingBasements], ['Gemeinsame Anzahl · Segment und Lua',sharedCountExample]
+    ['Aussparung',formExample], ['Rotation und Differenz',formRotation], ['Materialgruppen',formMaterials], ['Gebäude aus Copycats', buildingAssembly], ['Rotationssegment · Säule', buildingRotationSegment], ['Dachspitze bei ungerader Breite', buildingRoofPeak], ['Dachendkante parallel zum First', buildingRoofEave], ['L-förmiges Gebäude', buildingExample], ['Gebäude mit Kellern', buildingBasements], ['Gemeinsame Anzahl · Segment und Lua',sharedCountExample],
+    ['Kettenradreihe · Sublevel',trackRowCard()]
   ]
 }
 const query = new URLSearchParams(window.location.search)
@@ -92,7 +98,8 @@ function DiagramNode({id,data,selected}) {
   return <NodeAppearance data={data} selected={selected} />
 }
 
-const nodeTypes = { architect: memo(DiagramNode) }
+const nodeTypes = { architect: memo(DiagramNode), part: BlockNode }
+const noKinds=[]
 const edgeStyle = { stroke: '#8daeb1', strokeWidth: 1.7 }
 
 function useHistory(initial) {
@@ -124,6 +131,7 @@ function downloadJson(document, mode) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
+
 function Studio({ mode, active, project, importedEntry }) {
   const { data: savedData, update: updateWorkspace, removedEntry } = useWorkspace()
   const requestedScript=new URLSearchParams(location.search).get('scriptId')
@@ -131,7 +139,11 @@ function Studio({ mode, active, project, importedEntry }) {
   const draft = importedEntry
     ? savedData.drafts[mode+':'+importedEntry.documentId] || {...importedEntry,fileIdentity:importedEntry.documentId}
     : requested || savedData.drafts.graph || savedData.drafts[mode] || savedData.drafts.form
-  const history = useHistory(() => draft ? openCard(draft,baseLibrary).document : newCard())
+  const history = useHistory(() => {
+    if(draft)return openCard(draft,baseLibrary).document
+    const card=newCard()
+    return mode==='building'&&new URLSearchParams(location.search).get('result')==='sublevel'?selectSublevel(card):card
+  })
   const skippedAutosaves=useRef(null)
   const handledRemoval=useRef(removedEntry)
   const [fileIdentity,setFileIdentity] = useState(draft?.fileIdentity || null)
@@ -168,7 +180,10 @@ function Studio({ mode, active, project, importedEntry }) {
   const [referenceDialog,setReferenceDialog]=useState(false),[referenceTarget,setReferenceTarget]=useState(null),[groupPreview,setGroupPreview]=useState({})
   const [fileDialog,setFileDialog] = useState(false), [jsonDialog,setJsonDialog] = useState(false)
   const [contextMenu,setContextMenu] = useState(null)
-  const [diagnostics,setDiagnostics] = useState([])
+  const [previewDiagnostics,setDiagnostics] = useState([])
+  const argumentErrors=useMemo(()=>checkDiagnostics(document,library),[document,library])
+  const diagnostics=useMemo(()=>[...argumentErrors,...previewDiagnostics],[argumentErrors,previewDiagnostics])
+  const argumentError=argumentErrors.find(d=>d.blocking)?.message
   const [selected, setSelected] = useState(null)
   const [selectedWire, setSelectedWire] = useState(null)
   const [message, setMessage] = useState(null)
@@ -277,17 +292,19 @@ function Studio({ mode, active, project, importedEntry }) {
   const editableCondition=mode==='building' && visibleNode.node.kind==='CONDITIONAL'
     && (!selectedGroup || geometryCondition)
   const extraConditionConnected=geometryCondition && [2,3,4].some(index=>geometryCondition.ports[index].source)
-  const kinds = luaSource ? model.building.filter(kind=>isLuaSyntax({kind})) : mode === 'form' ? model.form.map(type => type.kind).filter(kind => kind !== 'OUTPUT' && !['POSITION_Y','POSITION_Z'].includes(kind)) : model.building.filter(kind => !isLuaSyntax({kind}) && !['RESULT','POSITION_Y','POSITION_Z'].includes(kind) && !(model.building.includes('SERVICE_SHAFT_SEGMENT') && ['SERVICE_SHAFT','ELEVATOR_SHAFT'].includes(kind)) && !(model.directAreas && ['SEGMENT_LAYOUT','ROOM_GEOMETRY','ROOF_LEVEL','ROOF_LAYOUT'].includes(kind)))
+  const kinds = useMemo(()=>luaSource ? model.building.filter(kind=>isLuaSyntax({kind})) : mode === 'form' ? model.form.map(type => type.kind).filter(kind => kind !== 'OUTPUT' && !['POSITION_Y','POSITION_Z'].includes(kind)) : model.building.filter(kind => !isLuaSyntax({kind}) && !['RESULT','POSITION_Y','POSITION_Z'].includes(kind) && !(model.building.includes('SERVICE_SHAFT_SEGMENT') && ['SERVICE_SHAFT','ELEVATOR_SHAFT'].includes(kind)) && !(model.directAreas && ['SEGMENT_LAYOUT','ROOM_GEOMETRY','ROOF_LEVEL','ROOF_LAYOUT'].includes(kind))),[luaSource,mode])
   const edgeId = ({ target, port }) => `${target}/${port}`
   // A Lua-only program still serializes the building schema's default wall.
-  const hideEmptyWall = luaSource || (isProgram(cardResult(document)) &&
-    document.graph.nodes.every(n=>n.id==='empty_wall'||isScript(n)||isProgram(n)))
+  const hideEmptyWall = luaSource || (isSublevel(cardResult(document))&&!wires.some(w=>w.source==='empty_wall')) || (isProgram(cardResult(document)) &&
+    document.graph.nodes.every(n=>n.id==='empty_wall'||isScript(n)||hasScriptPort(n)))
   const nodePresentation = useMemo(() => {
     const parameters=mode==='building'?graphParameters(document):[]
     const hidden=new Set(foldedGroups.flatMap(group=>group.nodes))
     if(hideEmptyWall)hidden.add('empty_wall')
     const ordinary=entries.filter(data=>!hidden.has(data.node.id)).map(data=>({
-      id:data.node.id,type:'architect',data:{...data,node:data.node.kind==='COPYCAT'&&referenceAt(document,data.node.id,library)?{...data.node,kind:'GRAPH_REFERENCE'}:data.node,mode,parameters:data.node.id===resultNode.node.id?parameters:[],onParameterOrder:readOnly?undefined:order=>transact(()=>commit({...document,graph:orderGraphParameters(document,order)})),onInputOrder:readOnly?undefined:order=>transact(()=>commit(configureDocument(mode,document,data.node.id,'$inputOrder',order))),onControl:readOnly?undefined:(path,value)=>transact(()=>commit(configureDocument(mode,document,data.node.id,path,value))),onOperation:readOnly?undefined:kind=>model.operators?.[data.node.kind]?transact(()=>commit(changeOperator(mode,document,data.node.id,kind))):changeOperation(data.node.id,kind),reference:referenceAt(document,data.node.id,library),diagnostic:diagnostics.find(item=>item.nodeId===data.node.id)?.message,hasOutput:data.node.id!==resultNode.node.id && data.outputType!=='LUA_LINK',groupName:document.graph.nodeGroups?.find(group=>group.nodes.includes(data.node.id))?.name},position:{x:data.node.x,y:data.node.y}
+      id:data.node.id,type:'architect',data:{...data,node:data.node.kind==='COPYCAT'&&referenceAt(document,data.node.id,library)?{...data.node,kind:'GRAPH_REFERENCE'}:data.node,mode,parameters:data.node.id===resultNode.node.id?parameters:[],onParameterOrder:readOnly?undefined:order=>transact(()=>commit({...document,graph:orderGraphParameters(document,order)})),onInputOrder:readOnly?undefined:order=>transact(()=>commit(configureDocument(mode,document,data.node.id,'$inputOrder',order))),onControl:readOnly?undefined:(path,value)=>transact(()=>{
+        commit(configureDocument(mode,document,data.node.id,path,value))
+      }),onOperation:readOnly?undefined:kind=>model.operators?.[data.node.kind]?transact(()=>commit(changeOperator(mode,document,data.node.id,kind))):changeOperation(data.node.id,kind),reference:referenceAt(document,data.node.id,library),diagnostic:diagnostics.find(item=>item.nodeId===data.node.id)?.message,hasOutput:data.hasOutput!==false && data.node.id!==resultNode.node.id && data.outputType!=='LUA_LINK',groupName:document.graph.nodeGroups?.find(group=>group.nodes.includes(data.node.id))?.name},position:{x:data.node.x,y:data.node.y}
     }))
     const grouped=foldedGroups.map(group=>({id:group.id,type:'architect',position:group.position,data:{node:{id:group.id,kind:group.presentation==='geometryCondition'?'CONDITIONAL':group.presentation==='vectorSplit'?'VECTOR_SPLIT':'REFERENCE',name:group.name},conditionExpanded:group.presentation==='geometryCondition',mode,onOperation:group.presentation==='vectorSplit'&&!readOnly?kind=>changeOperation(group.id,kind):undefined,ports:group.ports.map(port=>({...port,name:port.name || portName({...port,id:port.targetPort},entries.find(e=>e.node.id===port.targetNode).node)})),outputs:group.outputs,outputType:group.outputs[0]?.type,hasOutput:group.outputs.length>0,reference:group.libraryReference,diagnostic:diagnostics.find(item=>group.nodes.includes(item.nodeId))?.message}}))
     return [...ordinary,...grouped]
@@ -316,6 +333,14 @@ function Studio({ mode, active, project, importedEntry }) {
   const commit = (next, { reportRemovedWires=true }={}) => {
     if (readOnly) throw new Error('Gespeicherte Version: nur Betrachten. Zum Bearbeiten Unversioniert wählen.')
     const nextEntries=inspect(mode,next),nextWires=connections(nextEntries)
+    if(next.studio?.sublevel){
+      const deleted=new Set(entries.filter(e=>!nextEntries.some(v=>v.node.id===e.node.id)).map(e=>e.node.id))
+      if(deleted.size){
+        const project=structuredClone(next.studio.sublevel)
+        removeCardSources(project,deleted)
+        next=withVehicle(next,project)
+      }
+    }
     const removed=wires.filter(wire=>!retainsRoofEdgeSource(next,wire)&&!nextWires.some(w=>w.source===wire.source&&w.target===wire.target&&w.port===wire.port)&&nextEntries.some(e=>e.node.id===wire.source))
     if(reportRemovedWires && removed.length)setMessage({text:`${removed.length} inkompatible Verbindung${removed.length===1?' wurde':'en wurden'} wegen des Typwechsels getrennt. Rückgängig stellt sie wieder her.`})
     if (next.name !== document.name) next = {...next, name: persistGraphName(next.name)}
@@ -325,6 +350,26 @@ function Studio({ mode, active, project, importedEntry }) {
       history.push(structuredClone(next))
     }
   }
+  const withVehicle=(doc,project)=>({...doc,studio:{schema:1,...doc.studio,sublevel:project}})
+  const selectPart=value=>{
+    const ids=Array.isArray(value)?value:value?[value]:[]
+    setSelectedIds(ids);setSelected(ids.at(-1)||null);setSelectedWire(null);setContextMenu(null)
+  }
+  const vehicle=useVehicleGraph({data:savedData,document,library,resolve:resolveLuaDraft,readOnly,
+    selectedIds,select:selectPart,flow,canvas,previewMode,workspace,entries,foldedGroups,argumentErrors,
+    change:project=>{
+      setMessage(null)
+      commit(withVehicle(document.studio?.sublevel?document:selectSublevel(document),project))
+    }})
+  const activeError=message?.error?message.text:argumentError||(vehicle.visible&&vehicle.invalid?vehicle.status:null)
+  const wireSources=vehicle.counts.length?[...entries,...vehicle.counts]:entries
+  const vehicleEdge=vehicle.edges.find(e=>e.id===selectedWire)
+  const showParts=vehicle.visible||vehicle.nodes.length>0
+  const projectedNodes=vehicle.scopeName?vehicle.nodes:!showParts?nodes:[
+    ...nodes.map(node=>vehicle.enabled&&node.id===resultNode.node.id?{...node,data:{...node.data,
+      ports:[{id:resultHandle,name:'Blöcke',types:['VEHICLE_BLOCK'],source:vehicle.outputs[0]},...node.data.ports]}}:node),
+    ...vehicle.nodes]
+  const projectedEdges=showParts?[...(vehicle.scopeName?[]:edges),...vehicle.edges.map(e=>({...e,selected:e===vehicleEdge}))]:edges
   const travelHistory = direction => {
     if (readOnly) return
     const next = direction === 'undo' ? history.past.at(-1) : history.future[0]
@@ -332,7 +377,9 @@ function Studio({ mode, active, project, importedEntry }) {
     historyContext.current.set(history.current, { library, materials })
     const context = historyContext.current.get(next)
     if (context) { setLibrary(context.library); setMaterials(context.materials) }
-    history[direction]();setSelectedIds(ids=>ids.filter(id=>next.graph.nodes.some(node=>node.id === id)));setSelected(id=>next.graph.nodes.some(node=>node.id === id) ? id : null)
+    history[direction]()
+    const exists=id=>isPart(id)?vehicle.hasNode(next,id):next.graph.nodes.some(node=>node.id===id)
+    setSelectedIds(ids=>ids.filter(exists));setSelected(id=>exists(id)?id:null);setSelectedWire(null)
   }
   const patchNode = patch => transact(() => {
     const { node } = visibleNode
@@ -350,6 +397,16 @@ function Studio({ mode, active, project, importedEntry }) {
   const editableIds=[...new Set(memberIds)].filter(id=>id!==resultNode.node.id && id!=='empty_wall' && document.graph.nodes.some(node=>node.id===id))
   const removeSelection = () => {
     if(readOnly) return
+    if(vehicleEdge){vehicle.disconnect(vehicleEdge);selectPart(null);return}
+    if(vehicle.selection.length){
+      transact(()=>{
+        const removed=new Set(editableIds)
+        const next=removed.size?applyWires(mode,document,entries,wires.filter(w=>!removed.has(w.source)&&!removed.has(w.target)),editableIds):document
+        commit(withVehicle(next,vehicle.remove()))
+        selectPart(null)
+      })
+      return
+    }
     const wire = selectedIds.length < 2 && wires.find(wire => edgeId(wire) === selectedWire)
     if(wire) {const port=foldedGroups.flatMap(group=>group.ports).find(port=>port.targets?.some(target=>target.target===wire.target && target.port===wire.port));if(port) transact(()=>commit(applyWires(mode,document,entries,wires.filter(wire=>!port.targets.some(target=>target.target===wire.target && target.port===wire.port)))));else setWire(wire.target,wire.port,'')}
     else if(editableIds.length) transact(() => {
@@ -410,10 +467,30 @@ function Studio({ mode, active, project, importedEntry }) {
   }, [mode, history.current, draftLibrary, draftMaterials, draftIdentity, readOnly])
   const add = (choice,screenPoint) => transact(() => {
     const kind=typeof choice==='string'?choice:choice.kind
-    if (!kind || readOnly || count >= maxNodes) return
+    if(!kind||readOnly)return
+    if(choice.vehicleKind){
+      setNodeDialog(false)
+      vehicle.add(choice.vehicleKind,screenPoint&&flow?.screenToFlowPosition(screenPoint))
+      return
+    }
+    if(count>=maxNodes)throw new Error('Knotenlimit der Graphkarte erreicht.')
     setNodeDialog(false)
     const { left, top, width, height } = canvas.current.getBoundingClientRect()
     const center = flow?.screenToFlowPosition(screenPoint || { x: left + width * 0.5, y: top + height * 0.4 }) ?? { x: 50, y: 50 }
+    if(!screenPoint&&vehicle.nodes.length){
+      const occupied=flow?.getNodes()||[]
+      const free=(x,y)=>occupied.every(n=>n.position.x+(n.measured?.width||200)+22<x||x+225<n.position.x||
+        n.position.y+(n.measured?.height||150)+22<y||y+260<n.position.y)
+      // Prefer a free slot on the input side, preserving manually placed nodes.
+      const origin={x:center.x-95,y:center.y-100}
+      search: for(let ring=0;ring<=occupied.length;ring++){
+        for(let i=-ring;i<=ring;i++)for(let j=-ring;j<=ring;j++){
+          if(Math.max(Math.abs(i),Math.abs(j))!==ring)continue
+          const x=origin.x+i*231,y=origin.y+j*268
+          if(free(x,y)){Object.assign(center,{x,y});break search}
+        }
+      }
+    }
     pickerOrigin.current=null
     if(mode==='building' && kind==='COPYCAT') {pickerOrigin.current=center;chooseCopycat(null,true);return}
     if(mode==='building' && kind==='GRAPH_REFERENCE') {pickerOrigin.current=center;setReferenceTarget(null);setReferenceDialog(true);return}
@@ -425,25 +502,49 @@ function Studio({ mode, active, project, importedEntry }) {
     if (kind === 'INPUT') node.part.group = formGroups(document)[0].id
     const target=operatorFamily(mode,kind)?.id==='numbers'?promoteNumbers(mode,document):document
     commit(replaceNodes(target, [...target.graph.nodes, node]))
+    if(!screenPoint&&vehicle.nodes.length)requestAnimationFrame(()=>requestAnimationFrame(()=>flow?.fitView({padding:.15,maxZoom:1.04})))
     setSelected(id)
     if(kind==='AREA') setPreviewMode('selected')
     setSelectedIds([id])
     setSelectedWire(null)
   })
   const onDragStop = (_, node, moved) => {
-    const positions=moveViewNodes(document,foldedGroups,moved?.length?moved:[node])
+    const items=moved?.length?moved:[node]
+    const parts=items.filter(n=>isPart(n.id))
+    const positions=moveViewNodes(document,foldedGroups,items.filter(n=>!isPart(n.id)))
+    if(parts.length&&!readOnly){
+      transact(()=>{
+        const next=Object.keys(positions).length?replaceNodes(document,document.graph.nodes.map(item=>positions[item.id]?{...item,...positions[item.id]}:item)):document
+        commit(withVehicle(next,vehicle.move(parts)))
+      })
+      return
+    }
     if(!document.graph.nodes.some(item=>positions[item.id] && (item.x!==positions[item.id].x || item.y!==positions[item.id].y))) return
     if(readOnly) {setVersionLayouts(current=>({...current,[viewedEntry.id]:{...current[viewedEntry.id],...positions}}));return}
     transact(() => commit(replaceNodes(document,document.graph.nodes.map(item=>positions[item.id] ? {...item,...positions[item.id]} : item))))
   }
+  const shareCount = c => isPart(c.source)&&c.sourceHandle==='out'&&vehicle.counts.some(e=>e.node.id===c.source)&&
+    (!isPart(c.target)||c.targetHandle?.startsWith('arg:'))
+  const vehicleWire = c => (isPart(c.source)||isPart(c.target)||c.targetHandle===resultHandle)&&!shareCount(c)
   const compatible = connection => {
+    if(vehicleWire(connection))return vehicle.compatible(connection)
+    if(isPart(connection.target))return vehicle.nodes.some(n=>n.id===connection.target&&
+      n.data.cardPorts.some(p=>p.id===connection.targetHandle))
     const resolved=resolveViewConnection(connection,foldedGroups)
     const targets=resolved.targets || [{target:resolved.target,port:resolved.port}]
-    const source=entries.find(entry=>entry.node.id===resolved.source)
+    const source=wireSources.find(entry=>entry.node.id===resolved.source)
     return connection.source!==connection.target && targets.length>0 && targets.every(target=>resolved.source!==target.target && acceptsValue(entries.find(entry=>entry.node.id===target.target)?.ports.find(port=>port.id===target.port),source))
   }
   const connectView = connection => transact(()=>{
+    if(vehicleWire(connection))return vehicle.connect(connection)
     const resolved=resolveViewConnection(connection,foldedGroups),targets=resolved.targets || [{target:resolved.target,port:resolved.port}]
+    if(isPart(connection.source)){
+      const {document:next,id}=connectCount(document,connection.source,targets)
+      commit(next)
+      if(selectedIds.includes(connection.source))selectPart(selectedIds.map(key=>key===connection.source?id:key))
+      setSelectedWire(null)
+      return
+    }
     const rest=wires.filter(wire=>!targets.some(target=>target.target===wire.target && target.port===wire.port))
     const next=resolved.source ? [...rest,...targets.map(target=>({...target,source:resolved.source}))] : rest
     commit(applyWires(mode,document,entries,next));setSelectedWire(null)
@@ -504,8 +605,8 @@ function Studio({ mode, active, project, importedEntry }) {
     if(!arrangementDraft || arrangementDraft.id!==arrangementNode?.id) return document
     try {return editNode(mode,document,{...arrangementNode,...arrangementDraft.patch})} catch {return document}
   },[document,arrangementDraft,arrangementNode,mode])
-  const removableWire=selectedIds.length<2 && wires.some(wire=>edgeId(wire)===selectedWire)
-  const canRemove=!readOnly && (removableWire || editableIds.length>0)
+  const removableWire=!!vehicleEdge||selectedIds.length<2 && wires.some(wire=>edgeId(wire)===selectedWire)
+  const canRemove=!readOnly && (removableWire || editableIds.length>0 || vehicle.selection.length>0)
   const removeLabel=removableWire?'Verbindung trennen':selectedIds.length>1?'Auswahl löschen':selectedGroup?'Referenzknoten löschen':'Knoten löschen'
   const dormerNode=mode==='building'&&!selectedGroup?dormerHost(current?.node || cardResult(document)):null
   const previewSelected = current?.node.id ?? ''
@@ -547,7 +648,7 @@ function Studio({ mode, active, project, importedEntry }) {
 
   const copyJson = async () => {
     try {
-      const json = JSON.stringify(exportGeometry(document))
+      const json = JSON.stringify(exportGeometry(document,library))
       await navigator.clipboard.writeText(json)
       setMessage({ text: 'Minecraft-JSON kopiert. Im passenden Editor im Spiel importieren.' })
     } catch (error) {
@@ -555,6 +656,11 @@ function Studio({ mode, active, project, importedEntry }) {
     }
   }
   const duplicate = (withConnections=true) => transact(() => {
+    if(vehicle.selection.length){
+      if(readOnly)return
+      if(editableIds.length)throw Error('Zum Duplizieren die Blockauswahl und die übrigen Knoten getrennt wählen.')
+      vehicle.duplicate(withConnections);setContextMenu(null);return
+    }
     if (readOnly || !editableIds.length) return
     const copies=editableIds.map(() => crypto.randomUUID())
     const next=duplicateNodes(mode,document,editableIds,copies,withConnections), views=groupViews(next,inspect(mode,next)), owners=new Map(views.flatMap(group=>group.nodes.map(id=>[id,group.id]))), selection=[...new Set(copies.map(id=>owners.get(id) || id))];commit(next);setSelectedIds(selection);setSelected(selection[0]);setContextMenu(null)
@@ -688,6 +794,11 @@ function Studio({ mode, active, project, importedEntry }) {
     window.addEventListener('keydown',handler)
     return ()=>window.removeEventListener('keydown',handler)
   },[active,keydown])
+  const showVehiclePreview=!!(vehicle.scopeName||vehicle.n||vehicle.enabled&&(!current||current===resultNode||previewMode==='graph'))
+  const showVehicleInspector=!!(vehicle.scopeName||vehicle.n||vehicle.enabled&&(!current||current===resultNode))
+  const allowParts=mode==='building'
+  const catalogCount=vehicle.scopeName?vehicle.nodes.length:count
+  const catalogLimit=vehicle.scopeName?1024:maxNodes
   return <div className="studio" hidden={!active}>
     {showCallables && <Modal title="CC-Erweiterung aufrufen" onClose={()=>setShowCallables(false)}>
       <label>Suchen<input type="search" data-autofocus value={callableQuery} onChange={event=>setCallableQuery(event.target.value)} /></label>
@@ -695,11 +806,14 @@ function Studio({ mode, active, project, importedEntry }) {
       {callables.slice(0,100).map((call,index)=><button type="button" key={call.commit+':'+index}
         title={call.path+' · '+call.commit} onClick={()=>addCallable(call)}>{call.api}.{call.method} · {call.mod}</button>)}
     </Modal>}
-    {nodeDialog && <NodeDialog mode={mode} onPlace={(kind,point)=>{
+    {active&&vehicle.dialog}
+    {nodeDialog && <SelectionBoundary title="Knotenauswahl konnte nicht geöffnet werden" onClose={()=>setNodeDialog(false)}>
+      <NodeDialog mode={mode} extraEntries={allowParts?vehicleEntries:undefined} preferBlocks={vehicle.visible} partCount={vehicle.nodes.length} onPlace={(kind,point)=>{
       const rect=canvas.current.getBoundingClientRect()
-      if(point.x<rect.left || point.x>rect.right || point.y<rect.top || point.y>rect.bottom || readOnly || count>=maxNodes) return false
+      if(point.x<rect.left || point.x>rect.right || point.y<rect.top || point.y>rect.bottom || readOnly || (kind.vehicleKind?vehicle.nodes.length>=1024:count>=maxNodes)) return false
       add(kind,point);return true
-    }} properties={model.nodeProperties[mode]} kinds={kinds} count={count} maxNodes={maxNodes} onAdd={add} onClose={()=>setNodeDialog(false)} />}
+    }} properties={model.nodeProperties[mode]} kinds={vehicle.scopeName?noKinds:kinds} count={catalogCount} maxNodes={catalogLimit} onAdd={add} onClose={()=>setNodeDialog(false)} />
+    </SelectionBoundary>}
     {referenceDialog && <FileDialog mode={mode} library={library} referenceOnly referenceTargetId={referenceTarget} currentIdentity={fileIdentity} readOnly={readOnly} onChoose={insertReference} onReference={insertReference} onClose={()=>{pickerOrigin.current=null;setReferenceDialog(false)}} actions={!foldedGroups.some(group=>group.id===referenceTarget) && <button onClick={()=>transact(()=>{chooseCopycat(referenceTarget,true);setReferenceDialog(false)})}>Grundform wählen …</button>} />}
     {fileDialog && <FileDialog mode={mode} library={library} currentIdentity={fileIdentity} readOnly={readOnly} onChoose={openEntry} onReference={insertReference} onClose={() => {setFileDialog(false);setSaveCopy(false)}} actions={<>    <div className="toolbar">
       <label className="example-select"><span>BEISPIELE</span><IconSelect domain="examples" aria-label="Beispiel öffnen" value="" onChange={e => transact(() => open(examples[mode][Number(e.target.value)][1]))}>
@@ -719,7 +833,7 @@ function Studio({ mode, active, project, importedEntry }) {
 
       </>}
       <button type="button" onClick={() => graphInput.current.click()}>Import …</button><button type="button" className="primary" onClick={exportFile}>Export …</button><button type="button" disabled={readOnly} onClick={() => setJsonDialog(true)}>JSON bearbeiten</button>
-      <button type="button" disabled={isProgram(cardResult(document))} onClick={copyJson}>Geometrie-JSON für Minecraft kopieren</button>
+      <button type="button" disabled={hasScriptPort(cardResult(document))} onClick={copyJson}>Geometrie-JSON für Minecraft kopieren</button>
       {isProgram(cardResult(document)) && <button type="button" onClick={()=>transact(()=>downloadLua(document,library,resolveLuaDraft))}>Lua exportieren</button>}
       <span className="toolbar-spacer" />
 
@@ -739,7 +853,7 @@ function Studio({ mode, active, project, importedEntry }) {
       </GraphNameForm>
     </Modal>}
     {jsonDialog && <JsonDialog {...{mode,document,library}} onApply={next => commit(next)} onClose={() => setJsonDialog(false)} />}
-    {contextMenu && <div className="context-menu" role="menu" style={{left:contextMenu.x,top:contextMenu.y}}><button role="menuitem" disabled={readOnly || !editableIds.length} onClick={()=>duplicate(true)}>Mit Verbindungen duplizieren · Strg+D</button><button role="menuitem" disabled={readOnly || !editableIds.length} onClick={()=>duplicate(false)}>Ohne Verbindungen duplizieren</button><button role="menuitem" onClick={() => setContextMenu(null)}>Schließen</button></div>}
+    {contextMenu && <div className="context-menu" role="menu" style={{left:contextMenu.x,top:contextMenu.y}}><button role="menuitem" disabled={readOnly || (!editableIds.length&&!vehicle.selection.length)} onClick={()=>duplicate(true)}>Mit Verbindungen duplizieren · Strg+D</button><button role="menuitem" disabled={readOnly || (!editableIds.length&&!vehicle.selection.length)} onClick={()=>duplicate(false)}>Ohne Verbindungen duplizieren</button><button role="menuitem" onClick={() => setContextMenu(null)}>Schließen</button></div>}
 <input hidden ref={graphInput} type="file" accept=".json,application/json" onChange={event => importFile(event, false)} /><input hidden ref={copycatInput} type="file" accept=".json,application/json" onChange={async event => {
           const file = event.target.files?.[0]; event.target.value = ''; if (!file) return
           try {
@@ -763,31 +877,44 @@ function Studio({ mode, active, project, importedEntry }) {
             {!renaming && <button type="button" aria-label="Graphnamen ändern" title="Graphnamen ändern" onClick={()=>setRenaming(true)}>✎</button>}
             <IconSelect domain="version" aria-label="Graphversion" value={viewedEntry?.id || ''} onChange={event=>selectVersion(event.target.value)}><option value="">Unversioniert</option>{versions.map(entry=><option key={entry.id} value={entry.id} iconMeta={{version:entry.version || 1}}>v{entry.version || 1}</option>)}</IconSelect>
             {!readOnly && <button type="button" className="save-version" onClick={()=>transact(()=>save())}>Als v{1+Math.max(0,...versions.map(entry=>entry.version || 1))} speichern</button>}
+            {allowParts&&!vehicle.enabled&&<button type="button" disabled={readOnly} onClick={()=>transact(()=>{
+              commit(selectSublevel(document));selectPart(null);setPreviewMode('graph')
+            })}>Sublevel</button>}
             <button type="button" onClick={()=>setFileDialog(true)}>Bibliothek</button>
             <button type="button" onClick={exportJson}>Graph-JSON exportieren</button>
             {scriptCard && <button type="button" disabled={packing} onClick={exportGraphPack}>Graphpaket für CCVisual</button>}
             {isProgram(cardResult(document)) && <button type="button" onClick={()=>transact(()=>downloadLua(document,library,resolveLuaDraft))}>Lua exportieren</button>}
-            <small>{document.graph.nodes.some(n=>n.kind==='GROUP_INPUT')?'Gruppe · ':''}{count - reserved} / {maxNodes - reserved}{readOnly ? ' · Betrachten' : ''}</small>
+            <small>{document.graph.nodes.some(n=>n.kind==='GROUP_INPUT')?'Gruppe · ':''}{count - reserved} / {maxNodes - reserved}{showParts?' · '+vehicle.nodes.length+' Sublevel':''}{readOnly ? ' · Betrachten' : ''}</small>
           </div>
           <div className="button-row graph-actions" role="group" aria-label="Graphaktionen">
             <button type="button" aria-label="Rückgängig" title="Rückgängig · Strg+Z" disabled={readOnly || !history.past.length} onClick={()=>travelHistory('undo')}>↶</button>
             <button type="button" aria-label="Wiederholen" title="Wiederholen · Strg+Y" disabled={readOnly || !history.future.length} onClick={()=>travelHistory('redo')}>↷</button>
             <button type="button" className="danger" disabled={!canRemove} onClick={removeSelection} title={`${removeLabel} · Entf`}>{removeLabel}</button>
-            <button type="button" disabled={readOnly || count >= maxNodes} onClick={()=>setNodeDialog(true)}>+ Knoten</button>
-            {mode==='building' && !luaSource && <button type="button" disabled={readOnly || count >= maxNodes} onClick={()=>setShowCallables(true)}>CC-Aufruf</button>}
+            <button type="button" disabled={readOnly || (!allowParts&&count>=maxNodes) || (vehicle.scopeName&&vehicle.nodes.length>=1024)} onClick={()=>setNodeDialog(true)}>+ Knoten</button>
+            {mode==='building' && !luaSource && !vehicle.scopeName && <button type="button" disabled={readOnly || count >= maxNodes} onClick={()=>setShowCallables(true)}>CC-Aufruf</button>}
             {luaSource && <LuaNodeSearch key={workspace} nodes={nodes} onChoose={node=>{
               setSelected(node.id);setSelectedIds([node.id]);setSelectedWire(null)
               flow?.setCenter(node.position.x+100,node.position.y+50,{zoom:1,duration:180})
             }}/>}
           </div>
         </div>
+        {vehicle.tools}
         <div className="canvas" ref={canvas}>
-          {active && <GraphCanvas key={workspace} nodes={nodes} onNodesChange={onNodesChange} edges={edges} nodeTypes={nodeTypes} onInit={setFlow} defaultViewport={viewport || undefined}
-            fitView={!viewport} fitViewOptions={{ padding: 0.15, maxZoom: 1.1 }} minZoom={luaSource?0.035:0.13} maxZoom={2} zoomOnDoubleClick={!luaSource}
+          {active && <GraphCanvas key={workspace} nodes={projectedNodes} onNodesChange={onNodesChange} edges={projectedEdges} nodeTypes={nodeTypes} onInit={setFlow} defaultViewport={viewport || undefined}
+            fitView={!viewport} fitViewOptions={{ padding: 0.15, maxZoom: 1.1 }} minZoom={luaSource?0.035:0.13} maxZoom={2} zoomOnDoubleClick={!luaSource&&!showParts}
             selectNodesOnDrag={false} onNodeDragStart={(_,node)=>{setSelected(node.id);if(!selectedIds.includes(node.id))setSelectedIds([node.id])}} onNodeDragStop={onDragStop} deleteKeyCode={null} nodesConnectable={!readOnly} edgesReconnectable={false}
             onNodeContextMenu={(event,node) => {event.preventDefault();if (!selectedIds.includes(node.id)) {setSelectedIds([node.id]);setSelected(node.id)}setContextMenu({x:Math.min(event.clientX,window.innerWidth-220),y:Math.min(event.clientY,window.innerHeight-90)})}}
-            onNodeClick={(event, node) => { const ids=clickNodes(selectedIds,node.id,event.shiftKey || event.ctrlKey || event.metaKey);setSelected(ids.includes(node.id)?node.id:ids.at(-1) || null); if(entries.find(entry=>entry.node.id===node.id)?.node.kind==='AREA') setPreviewMode('selected'); setSelectedWire(null); setSelectedIds(ids); }}
-            onNodeDoubleClick={(event,node)=>{if(!event.target.closest('input,textarea,button,select,[role=combobox]') && referenceAt(document,node.id,library)) openReference(node.id)}}
+            onNodeClick={(event, node) => {
+              if(isPart(node.id)&&!event.shiftKey&&!event.ctrlKey&&!event.metaKey){
+                vehicle.focus(node.data.n.id);return
+              }
+              const ids=clickNodes(selectedIds,node.id,event.shiftKey || event.ctrlKey || event.metaKey);setSelected(ids.includes(node.id)?node.id:ids.at(-1) || null); if(entries.find(entry=>entry.node.id===node.id)?.node.kind==='AREA') setPreviewMode('selected'); setSelectedWire(null); setSelectedIds(ids); }}
+            onNodeDoubleClick={(event,node)=>{
+              if(event.target.closest('input,textarea,button,select,[role=combobox]'))return
+              if(isPart(node.id)){if(node.data.n.call)vehicle.open(node.data.n.call);return}
+              if(referenceAt(document,node.id,library)) openReference(node.id)
+            }}
+            onEdgeDoubleClick={(_,edge)=>{if(isPart(edge.id)){vehicle.disconnect(edge);selectPart(null)}}}
             onEdgeClick={(_, edge) => { setSelectedWire(edge.id); setSelected(edge.target); setSelectedIds([]) }}
             onPaneClick={() => { setContextMenu(null);setSelected(null); setSelectedWire(null); setSelectedIds([]) }}
             isValidConnection={compatible} onConnect={connectView}
@@ -799,24 +926,26 @@ function Studio({ mode, active, project, importedEntry }) {
           </GraphCanvas>}
         </div>
         <details className="port-legend"><summary>Anschlüsse · Legende</summary><ul>{Object.entries(portStyles).map(([key,style]) => <li key={key}><span style={{color:style.color}}>{style.symbol}</span>{style.name}</li>)}</ul><small>X / Y / Z kennzeichnen zusätzlich die Achsen. Die Typregeln bestimmen die Verbindung.</small></details>
-        <div className={`canvas-footer ${message?.error ? 'error' : ''}`} role="status">
-          {message?.text ?? (readOnly ? 'Gespeicherte Version · Betrachten · Knotenpositionen ändern nur die Ansicht' : 'Knoten ziehen · Anschlüsse verbinden · Entf löscht die Auswahl')}
+        <div className={`canvas-footer ${activeError ? 'error' : ''}`} role="status">
+          {activeError ?? message?.text ?? (vehicle.visible&&vehicle.status?vehicle.status:readOnly ? 'Gespeicherte Version · Betrachten · Knotenpositionen ändern nur die Ansicht' : 'Knoten ziehen · Anschlüsse verbinden · Entf löscht die Auswahl')}
         </div>
       </section>
       <SplitHandle axis="x" value={graphShare} onChange={setGraphShare} label="Breite von Graph und Seitenleiste" />
       <DormerProvider node={dormerNode} document={document} library={library} readOnly={readOnly} edit={patch=>transact(()=>commit(editNode(mode,document,{...document.graph.nodes.find(n=>n.id===dormerNode?.id),...patch})))}>
       <SidePanels showArrangement={Boolean(arrangementNode || dormerNode)} collapsed={{preview:previewCollapsed,arrangement:arrangementCollapsed,inspector:inspectorCollapsed}}>
-        {active && (isProgram(cardResult(document)) || isScript(current?.node)) ? <LuaPreview document={document} library={library} resolve={resolveLuaDraft} selected={isScript(current?.node)?current.node.id:''} collapsed={previewCollapsed} onToggle={()=>setPreviewCollapsed(v=>!v)}/> : active && mode==='building' && areaPreviewNode ? <AreaPreview node={areaPreviewNode} document={document} readOnly={readOnly} edit={patch=>transact(()=>commit(editNode(mode,document,{...document.graph.nodes.find(node=>node.id===areaPreviewNode.id),...patch})))} previewMode={previewMode} onMode={setPreviewMode} collapsed={previewCollapsed} onToggle={()=>setPreviewCollapsed(value=>!value)}/> : active && <Suspense fallback={<section className="preview-panel"><div className="preview-meta">3D-Vorschau wird geladen …</div></section>}>
-          <Preview onDiagnostics={setDiagnostics} mode={mode} document={previewDocument} library={library} selected={previewSelected} materials={materials}
+        {active && !vehicle.scopeName && (isScript(current?.node)||isProgram(cardResult(document))&&!vehicle.n) ? <LuaPreview document={document} library={library} resolve={resolveLuaDraft} selected={isScript(current?.node)?current.node.id:''} collapsed={previewCollapsed} onToggle={()=>setPreviewCollapsed(v=>!v)}/> : active && !showVehiclePreview && mode==='building' && areaPreviewNode ? <AreaPreview node={areaPreviewNode} document={document} readOnly={readOnly} edit={patch=>transact(()=>commit(editNode(mode,document,{...document.graph.nodes.find(node=>node.id===areaPreviewNode.id),...patch})))} previewMode={previewMode} onMode={setPreviewMode} collapsed={previewCollapsed} onToggle={()=>setPreviewCollapsed(value=>!value)}/> : active && <Suspense fallback={<section className="preview-panel"><div className="preview-meta">3D-Vorschau wird geladen …</div></section>}>
+          <Preview vehicle={showVehiclePreview?vehicle.preview:null} onDiagnostics={setDiagnostics} mode={mode} document={previewDocument} library={library} selected={previewSelected} materials={materials}
             previewMode={previewMode} onMode={setPreviewMode} collapsed={previewCollapsed} onToggle={() => setPreviewCollapsed(value => !value)} />
         </Suspense>}
         {dormerNode && <DormerPlacementPanel collapsed={arrangementCollapsed} onToggle={()=>setArrangementCollapsed(value=>!value)}/>}
         {arrangementNode && <ArrangementPanel key={arrangementNode.id} node={arrangementNode} document={document} library={library} readOnly={readOnly} edit={patch=>transact(()=>commit(editNode(mode,document,{...arrangementNode,...patch})))} onPreview={onArrangementPreview} collapsed={arrangementCollapsed} onToggle={()=>setArrangementCollapsed(value=>!value)}/>}
         <section className={`inspector${inspectorCollapsed ? ' is-collapsed' : ''}`} aria-label="Knoteninspektor">
-          <div className="panel-heading"><span>Inspektor</span><div className="button-row"><small>{current ? 'AUSWAHL' : 'ERGEBNIS'}</small>
+          <div className="panel-heading"><span>Inspektor</span><div className="button-row"><small>{current||vehicle.n ? 'AUSWAHL' : 'ERGEBNIS'}</small>
             <button type="button" aria-expanded={!inspectorCollapsed} aria-controls={`${mode}-inspector`} aria-label={inspectorCollapsed ? 'Inspektor ausklappen' : 'Inspektor einklappen'} onClick={() => setInspectorCollapsed(value => !value)}>{inspectorCollapsed ? '▸' : '▾'}</button>
           </div></div>
-          <div id={`${mode}-inspector`} className="inspector-body" hidden={inspectorCollapsed} key={visibleNode.node.id}>
+          <div id={`${mode}-inspector`} className="inspector-body" hidden={inspectorCollapsed} key={vehicle.n?selected:visibleNode.node.id}>
+            {showVehicleInspector&&vehicle.inspector}
+            {!vehicle.n&&!vehicle.scopeName&&<>
             {selectedIds.length > 1 ? <section className="collection-data" aria-label="Sammlungsdaten"><h2>Sammlungsdaten</h2><p>{selectedIds.length} Knoten ausgewählt · {editableIds.length} bearbeitbar</p><fieldset disabled={readOnly || !editableIds.length} className="inspector-controls"><div className="collection-actions">
 
               <button onClick={()=>duplicate(false)}>Duplizieren ohne Verbindungen</button>
@@ -826,9 +955,11 @@ function Studio({ mode, active, project, importedEntry }) {
             </div></fieldset></section> : <>
             {readOnly && <p className="hint">Gespeicherte Version · nur Betrachten. Positionen sind Ansichtsänderungen.</p>}
             {document.graph.nodes.find(node=>node.id === visibleNode.node.id)?.libraryReference && <p className="hint">Referenz: {document.graph.nodes.find(node=>node.id === visibleNode.node.id).libraryReference.name} · v{document.graph.nodes.find(node=>node.id === visibleNode.node.id).libraryReference.version}</p>}
+            {argumentErrors.filter(d=>selectedGroup?selectedGroup.nodes.includes(d.nodeId):visibleNode.node.id===d.nodeId).map(d=>
+              <p className="node-diagnostic" key={d.nodeId} role="alert">{d.message}</p>)}
             {referenceAt(document,selectedGroup?.id || visibleNode.node.id,library) && <button type="button" className="open-reference" onClick={()=>openReference(selectedGroup?.id || visibleNode.node.id)}>Referenzierten Graph öffnen</button>}
             <fieldset className="inspector-controls" disabled={readOnly}>
-            {selectedGroup && !geometryCondition ? <><h2>{selectedGroup.name}</h2>{selectedGroup.libraryReference && <p>Referenz · v{selectedGroup.libraryReference.version}</p>}<p className="hint">{selectedGroup.nodes.length} gespeicherte Knoten · {selectedGroup.outputs.length} typisierte Ausgänge</p>{selectedGroup.outputs.length>1 && <label>Vorschauausgang<IconSelect domain="output" aria-label="Vorschauausgang" value={current?.node.id || ''} onChange={e=>setGroupPreview(value=>({...value,[selectedGroup.id]:e.target.value}))}>{selectedGroup.outputs.map(output=><option key={output.id} value={output.id}>{output.name} · {output.type}</option>)}</IconSelect></label>}{selectedGroup.ports.map(port=><Field key={port.id} label={port.name || portName({...port,id:port.targetPort},entries.find(e=>e.node.id===port.targetNode).node)} value={port.source} options={[[ '', 'Offen' ],...entries.filter(entry=>!selectedGroup.nodes.includes(entry.node.id) && acceptsValue(port,entry)).map(entry=>[entry.node.id,entry.node.name || names[entry.node.kind]])]} onChange={source=>{if(source) connectView({source,target:selectedGroup.id,targetHandle:port.id});else transact(()=>{const targets=port.targets || [{target:port.targetNode,port:port.targetPort}];commit(applyWires(mode,document,entries,wires.filter(wire=>!targets.some(target=>target.target===wire.target && target.port===wire.port))))})}}/>)}{selectedGroup.libraryReference && <button onClick={()=>{setReferenceTarget(selectedGroup.id);setReferenceDialog(true)}}>Referenz auswählen …</button>}<button onClick={unpackReference}>Als unabhängige Knoten auspacken</button></> : <>
+            {selectedGroup && !geometryCondition ? <><h2>{selectedGroup.name}</h2>{selectedGroup.libraryReference && <p>Referenz · v{selectedGroup.libraryReference.version}</p>}<p className="hint">{selectedGroup.nodes.length} gespeicherte Knoten · {selectedGroup.outputs.length} typisierte Ausgänge</p>{selectedGroup.outputs.length>1 && <label>Vorschauausgang<IconSelect domain="output" aria-label="Vorschauausgang" value={current?.node.id || ''} onChange={e=>setGroupPreview(value=>({...value,[selectedGroup.id]:e.target.value}))}>{selectedGroup.outputs.map(output=><option key={output.id} value={output.id}>{output.name} · {output.type}</option>)}</IconSelect></label>}{selectedGroup.ports.map(port=><Field key={port.id} label={port.name || portName({...port,id:port.targetPort},entries.find(e=>e.node.id===port.targetNode).node)} value={port.source} options={[[ '', 'Offen' ],...wireSources.filter(entry=>!selectedGroup.nodes.includes(entry.node.id) && acceptsValue(port,entry)).map(entry=>[entry.node.id,entry.node.name || names[entry.node.kind]])]} onChange={source=>{if(source) connectView({source,sourceHandle:'out',target:selectedGroup.id,targetHandle:port.id});else transact(()=>{const targets=port.targets || [{target:port.targetNode,port:port.targetPort}];commit(applyWires(mode,document,entries,wires.filter(wire=>!targets.some(target=>target.target===wire.target && target.port===wire.port))))})}}/>)}{selectedGroup.libraryReference && <button onClick={()=>{setReferenceTarget(selectedGroup.id);setReferenceDialog(true)}}>Referenz auswählen …</button>}<button onClick={unpackReference}>Als unabhängige Knoten auspacken</button></> : <>
             <a className="reference-link" href={`${wiki}/Knoten-${mode === 'form' ? 'Formgraph' : 'Gebaeudegraph'}#${visibleNode.node.kind.toLowerCase()}`}>Knotenreferenz ↗</a>
             <h2>{visibleNode.node.name || operatorFamily(mode,visibleNode.node.kind)?.label || names[visibleNode.node.kind]}</h2>
 
@@ -841,11 +972,11 @@ function Studio({ mode, active, project, importedEntry }) {
             </IconSelect>{extraConditionConnected && <small>Zum Wechsel zuerst die zusätzlichen Verbindungen trennen.</small>}</label>}
             {visibleNode.ports.length > 0 && <details open><summary>Verbindungen</summary>
               {(geometryCondition?.ports || visibleNode.ports).map(port => <Field key={port.id} label={portName(port, visibleNode.node)}
-                value={port.source} options={[[ '', 'Offen' ], ...entries.filter(entry =>
+                value={port.source} options={[[ '', 'Offen' ], ...wireSources.filter(entry =>
                   acceptsValue(port,entry) && entry.node.id !== visibleNode.node.id && !hiddenConditionBranches.has(entry.node.id))
                   .map(({ node }) => [node.id, node.name || `${names[node.kind]} · ${node.id}`])]}
-                onChange={source => geometryCondition
-                  ? connectView({source,target:geometryCondition.id,targetHandle:port.id})
+                onChange={source => geometryCondition||isPart(source)
+                  ? connectView({source,sourceHandle:'out',target:geometryCondition?.id||visibleNode.node.id,targetHandle:port.id})
                   : setWire(visibleNode.node.id,port.id,source)} />)}
             </details>}
             {model.operators?.[visibleNode.node.kind==='RESULT'?visibleNode.node.producerKind:visibleNode.node.kind] && <OperatorFields node={visibleNode.node.kind==='RESULT'?{...visibleNode.node,kind:visibleNode.node.producerKind}:visibleNode.node} edit={patchNode} roles={Object.keys(document.palette || {})}/>}
@@ -861,6 +992,7 @@ function Studio({ mode, active, project, importedEntry }) {
             <NativeDocumentFields {...{ mode, document }} selection={memberIds} edit={next => transact(() => commit(next))} />
             <DocumentFields {...{ mode, document, library, materials, setMaterials }} edit={next => transact(() => commit(next))} />
             </>}</fieldset></>}
+            </>}
           </div>
         </section>
       </SidePanels>

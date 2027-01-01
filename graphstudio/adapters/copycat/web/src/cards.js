@@ -1,4 +1,4 @@
-import {isStudio,isScript,isProgram,resultOf,markStudio,importScript} from './studio-graph.js'
+import {isStudio,isScript,isStudioNode,isProgram,resultOf,markStudio,importScript} from './studio-graph.js'
 import { editNativeGroup,importGraphInterface, legacyStarterCard, starterCard, newNode, normalizeDocument, remapBuildingReferences, cardForm } from './studio-engine.mjs'
 import {saveNodeGroup} from './node-groups.js'
 import { buildingTemplate } from './reference-groups.js'
@@ -77,18 +77,23 @@ export function copycatCardEntry(entry,fallbackLibrary) {
 
 // New saved selections use the same document and public interface as graph cards.
 export function selectionCard(mode,document,ids,name,materials,library) {
- if(ids.some(id=>isScript(document.graph.nodes.find(n=>n.id===id)))) {
+ if(ids.some(id=>isStudioNode(document.graph.nodes.find(n=>n.id===id)))) {
   const included=new Set(ids),rows=inspect(mode,document),wires=connections(rows)
-  // Capture the dependency closure so a saved script selection remains usable
+  // Capture the dependency closure so a saved selection remains usable
   // after its original card is edited or removed.
   const include=id=>{if(included.has(id))return;included.add(id);for(const w of wires.filter(w=>w.target===id))include(w.source)}
   for(const id of ids)for(const w of wires.filter(w=>w.target===id))include(w.source)
-  const outputs=ids.filter(id=>rows.find(r=>r.node.id===id)?.outputType==='SCRIPT'&&!wires.some(w=>w.source===id&&included.has(w.target)))
-  const output=outputs[0]
-  if(outputs.length!==1)throw new Error('Eine Skriptauswahl benötigt einen eindeutigen Skriptausgang')
+  const selected=rows.filter(r=>ids.includes(r.node.id))
+  const script=selected.some(r=>isScript(r.node))
+  const candidates=selected.filter(r=>r.outputType&&(!script||r.outputType==='SCRIPT'))
+  const external=candidates.filter(r=>wires.some(w=>w.source===r.node.id&&!included.has(w.target)))
+  const outputs=!script&&external.length?external:candidates.filter(r=>!wires.some(w=>w.source===r.node.id&&included.has(w.target)))
+  if(outputs.length!==1)throw new Error(script?'Eine Skriptauswahl benötigt einen eindeutigen Skriptausgang':'Den Rückgabewert zusammen mit der Prüfung auswählen.')
+  const output=outputs[0].node.id
   const base=newCard(),root=resultOf(base)
   const nodes=document.graph.nodes.filter(n=>included.has(n.id)&&!n.resultType)
-  const result={...root,resultType:'PROGRAM',resultMode:'VALUE',resultSource:output,studioGeometryResult:root}
+  const result={...root,resultType:script?'PROGRAM':outputs[0].outputType,resultMode:'VALUE',resultSource:output,
+    ...(script?{studioGeometryResult:root}:{})}
   const saved=markStudio({...base,name,palette:document.palette,studio:{schema:1,referenceSources:structuredClone(document.studio?.referenceSources || {})},graph:{...base.graph,graphDefinitions:document.graph.graphDefinitions,nodeGroups:(document.graph.nodeGroups || []).filter(g=>g.nodes.every(id=>included.has(id))),nodes:[base.graph.nodes.find(n=>n.id==='empty_wall'),...nodes.filter(n=>n.id!=='empty_wall'),result]}})
   return {mode:'building',name,document:saved,materials:structuredClone(materials),library:structuredClone(library)}
  }

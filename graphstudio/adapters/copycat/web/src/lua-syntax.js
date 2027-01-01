@@ -1,7 +1,9 @@
 import lua from 'luaparse'
+import {quote} from './lua-graph.mjs'
 
 export const syntaxKinds = {
   LUA_SYNTAX: 'Lua-Syntax',
+  LUA_SYNTAX_ERROR: 'Fehler · Lua',
   LUA_SYNTAX_STATEMENT: 'Lua-Anweisung',
   LUA_SYNTAX_EXPRESSION: 'Lua-Ausdruck',
   LUA_SYNTAX_NAME: 'Lua-Name',
@@ -12,7 +14,15 @@ export const parseLua = source => lua.parse(source,{luaVersion:'5.3',ranges:true
 export const syntaxPorts = node => node.params.ports
 export const syntaxDefinition = node => ({label:syntaxKinds[node.kind],output:node.params?.output || 'LUA_EXPRESSION'})
 
+export function syntaxErrorParams(message='Ungültiges Argument',conditional=false){
+  const action='error('+quote(message)+')'
+  return {output:'LUA_STATEMENT',message,
+    ports:conditional?[{id:'condition',label:'Fehler wenn',type:'LUA_EXPRESSION'}]:[],
+    pieces:conditional?['if ',' then '+action+' end']:[action]}
+}
+
 export function newSyntax(kind,id,x,y) {
+  if(kind==='LUA_SYNTAX_ERROR')return {id,kind,x,y,name:'',inputs:[],scriptInputs:{},params:syntaxErrorParams()}
   const values = {
     LUA_SYNTAX_STATEMENT:['LUA_STATEMENT','print("Text")'],
     LUA_SYNTAX_EXPRESSION:['LUA_EXPRESSION','0'],
@@ -28,6 +38,13 @@ export function acceptsSyntax(from,to) {
 }
 export function checkSyntaxNode(node) {
   const {output,ports,pieces,inline}=node.params || {}
+  if(node.kind==='LUA_SYNTAX_ERROR'){
+    const expected=syntaxErrorParams(node.params?.message,!!ports?.length)
+    if(typeof node.params?.message!=='string'||output!==expected.output||inline||
+       !Array.isArray(ports)||ports.length!==expected.ports.length||
+       ports.some(p=>p?.id!=='condition'||p.type!=='LUA_EXPRESSION'||p.optional)||
+       JSON.stringify(pieces)!==JSON.stringify(expected.pieces))throw Error('Ungültiger Lua-Fehlerknoten')
+  }
   if(!outputTypes.has(output) || !Array.isArray(ports) || ports.length>64 ||
       !Array.isArray(pieces) || pieces.length!==ports.length+1 ||
       pieces.some(piece=>typeof piece!=='string') ||

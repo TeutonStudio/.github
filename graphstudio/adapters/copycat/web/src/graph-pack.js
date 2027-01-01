@@ -1,6 +1,6 @@
 import {cardResult} from './card-types.js'
 import {inspect} from './model.js'
-import {importLuaProjectCard, isProgram, isScript, scriptEntry, sharedValueForPack} from './studio-graph.js'
+import {checkArguments, importLuaProjectCard, isProgram, isScript, scriptEntry, sharedValueForPack} from './studio-graph.js'
 import {isLuaSyntax, syntaxPorts} from './lua-syntax.js'
 import {definitionFor, portsFor} from './lua-graph.mjs'
 import {referenceAt, resolveReference} from './reference-navigation.js'
@@ -19,6 +19,7 @@ function projectFile(source, file) {
 /** Freeze the reachable version graph. Imported Lua projects also carry the complete
  * original module set for computed require/loadfile calls. */
 export function graphPack({document, mode, library, workspace, project, resolveDraft}) {
+  checkArguments(document,library)
   const sources = document.studio?.luaSource ? project?.project : null
   const files = Object.fromEntries(Object.entries(sources?.files || {}).map(([path, text]) => [path, encoder.encode(text)]))
   const task = [{id:'root', document, library, mode}]
@@ -134,6 +135,12 @@ export function graphPack({document, mode, library, workspace, project, resolveD
       }
       if (node.kind === 'LUA_ADDON_CALL'  && params.mod) requirements.add(params.mod)
       const label = node.name || row?.node.name || node.kind
+      // Older CCVisual compilers already support calls on the global table.
+      // Keep the editable ERROR node in the original card.
+      if(node.kind==='LUA_ERROR'){
+        Object.assign(params,{receiver:'global',api:'_G',method:'error',arguments:[{name:'Fehlermeldung',type:'STRING'}],output:'SCRIPT',arg_0:params.message})
+        return {id:node.id,kind:'LUA_ADDON_CALL',label,params,x:node.x,y:node.y,output:'SCRIPT',inputs:inputs.map(p=>({...p,id:'arg_0'}))}
+      }
       return {id:node.id, kind:node.kind, label, params, x:node.x ?? 0, y:node.y ?? 0, output:row?.outputType || null, inputs, reference:target}
     })
     for (const group of graph.graph.nodeGroups || []) {

@@ -1,4 +1,4 @@
-import {isScript,isProgram} from './studio-graph.js'
+import {isScript,hasScriptPort} from './studio-graph.js'
 import {configureGraphProgram} from './studio-engine.mjs'
 import {names} from './node-names.js'
 import {cardTypeLabel} from './card-types.js'
@@ -14,9 +14,9 @@ export function nodeControls(mode,node) {
  const domains={transformationOrder:'order',areaMode:'AreaMode',roofInputMode:'RoofInputMode',dynamicAxes:'axes',booleanValue:'boolean',operation:'operation',storeyMode:'storeyMode','roomConfig.mode':'RoomMode',producerKind:'node',resultMode:'GraphResultMode',producerOutput:'axis'}
  const result=[],pick=(path,label,value,choices)=>result.push({path,label,value,choices,domain:domains[path] || 'type'}),number=(path,label,value,min,max)=>result.push({path,label,value,min,max})
  if(node.resultType) {
-  if(node.luaOutput)return result
+  if(node.luaOutput){pick('resultType','Ausgabetyp',node.resultType,['PROGRAM','SUBLEVEL'].map(t=>[t,cardTypeLabel(t)]));return result}
   pick('resultType','Ausgabetyp',node.resultType,model.cardTypes.filter(t=>t!=='VALUE').map(t=>[t,cardTypeLabel(t)]))
-  if(isProgram(node))return result
+  if(hasScriptPort(node))return result
   pick('resultMode','Erzeugungsmodus',node.kind==='RESULT'?node.resultMode||'CONSTRUCT':'VALUE',[['CONSTRUCT','Direkt erzeugen'],['VALUE','Wert übernehmen']])
   if(node.kind==='RESULT'&&node.resultMode!=='VALUE') {
    pick('producerKind','Erzeugungsart',node.producerKind||'COPYCAT',(model.resultConstructors[node.resultType]||[]).map(k=>[k,names[k]||k]))
@@ -26,7 +26,7 @@ export function nodeControls(mode,node) {
   }
   return result
  }
- if(node.kind==='GROUP_INPUT')pick('valueType','Datentyp',node.valueType||'COUNT',model.cardTypes.filter(t=>t!=='PROGRAM').map(t=>[t,cardTypeLabel(t)]))
+ if(node.kind==='GROUP_INPUT')pick('valueType','Datentyp',node.valueType||'COUNT',model.cardTypes.filter(t=>!['PROGRAM','SUBLEVEL'].includes(t)).map(t=>[t,cardTypeLabel(t)]))
  if(['INT','COUNT'].includes(node.kind)) {pick('$numberType','Zahlentyp',node.kind,[['COUNT','Anzahl'],['INT','Ganzzahl']]);number('countValue','Wert',node.countValue??(node.kind==='INT'&&mode==='building'?4:0),node.kind==='COUNT'?0:-2147483648,2147483647)}
  if(node.kind==='TRANSFORMATION')pick('transformationOrder','Reihenfolge',node.transformationOrder||'SRP',orders.map(v=>[v,`${v} · ${[...v].map(l=>orderNames[l]).join(' → ')}`]))
 

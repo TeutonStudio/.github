@@ -53,6 +53,7 @@ export const catalog = Object.freeze({
   OR:def('ODER','BOOLEAN',[bool('a','A'),bool('b','B')],{op:'or',stable:true}),
   NOT:def('NICHT','BOOLEAN',[bool('value','Wert')],{stable:true}),
   SQRT:call('Wurzel','math.sqrt',[number('value','Wert')],'NUMBER',true),
+  ERROR:call('Fehler · Lua','error',[string('message','Fehlermeldung','Ungültiges Argument')]),
   PRINT:call('print','print',[input('value','VALUE','Wert','Hallo')]),
   WRITE:call('write','write',[input('value','STRING','Text','')]),
   SLEEP:call('sleep','sleep',[number('seconds','Sekunden',0.5)]),
@@ -129,7 +130,7 @@ export function validateGraph(g,{draft=false}={}){
   if(!draft)for(const n of g.nodes){const d=definitionFor(n);if(d.literal)literal(literalValue(n),d.output)}
   return {nodes,byTarget,root:g.nodes.find(n=>n.kind==='RESULT')}
 }
-function quote(s){
+export function quote(s){
   if(typeof s!=='string')fail('Text erwartet')
   return '"'+s.replace(/["\\\x00-\x1f\x7f]/g,c=>c==='"'?'\\"':c==='\\'?'\\\\':'\\'+String(c.charCodeAt(0)).padStart(3,'0'))+'"'
 }
