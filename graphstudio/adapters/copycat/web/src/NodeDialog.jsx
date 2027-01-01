@@ -24,14 +24,14 @@ class CardPreview extends Component {
 export function NodeDialog({extraEntries=noExtras,preferBlocks=false,partCount=0,mode='building',kinds,count,maxNodes,onAdd,onPlace,onClose,properties={}}) {
   const [query,setQuery]=useState(''),[category,setCategory]=useState('all'),[output,setOutput]=useState('all'),[capability,setCapability]=useState('all')
   const [sort,setSort]=useState('name'),[direction,setDirection]=useState('asc'),[group,setGroup]=useState('none'),[selected,setSelected]=useState(null)
-  const [operations,setOperations]=useState({}),[drafts,setDrafts]=useState({})
+  const [operations,setOperations]=useState(preferBlocks?{condition:'VEHICLE_BLOCK_IF'}:{}),[drafts,setDrafts]=useState({})
   const [drag,setDrag]=useState(null),pointer=useRef(null)
   const [offset,setOffset]=useState(0)
   const scroll=useRef(null)
   const {entries,failed}=useMemo(()=>{
     const failed=[]
-    const native=pickerEntries(kinds,mode,labels,properties,operations,drafts,kind=>failed.push(kind))
-    return {entries:[...extraEntries,...native],failed}
+    const entries=pickerEntries(kinds,mode,labels,properties,operations,drafts,kind=>failed.push(kind),extraEntries)
+    return {entries,failed}
   },[kinds,mode,properties,operations,drafts,extraEntries])
   const matches=selectPickerEntries(entries,{query,category,output,capability,sort,direction})
   const filtered=preferBlocks&&!query&&category==='all'&&sort==='name'&&direction==='asc'

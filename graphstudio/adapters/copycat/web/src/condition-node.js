@@ -2,6 +2,7 @@ export const conditionName = 'Wenn … dann … sonst'
 export const conditionModes = [
   ['CONDITIONAL', 'Wert / Geometrie'],
   ['LUA_IF', 'Skript'],
+  ['VEHICLE_BLOCK_IF', 'Sublevel'],
 ]
 
 export function conditionMode(kind) {

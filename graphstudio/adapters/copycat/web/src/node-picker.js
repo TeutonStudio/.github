@@ -20,8 +20,10 @@ export function nodePreview(mode,kind,patch={}) {
   return inspected
 }
 
-export function pickerEntries(kinds,mode,labels,properties,operations={},drafts={},onFailure) {
+export function pickerEntries(kinds,mode,labels,properties,operations={},drafts={},onFailure,extraEntries=[]) {
   const seen=new Set()
+  const extras=new Map(extraEntries.map(entry=>[entry.kind,entry]))
+  const available=[...extras.keys(),...kinds]
   const describe=(kind,label,family,search)=>{
     let preview
     try {preview=nodePreview(mode,kind,drafts[kind])}
@@ -33,16 +35,20 @@ export function pickerEntries(kinds,mode,labels,properties,operations={},drafts=
     return {kind,family,search,label,category:categoryOfNode(kind),description:describeCatalogNode(kind),preview,
       output:semanticType(preview.outputType),inputs:preview.ports.length,variable:inputListEnabled(properties[kind]),available:properties[kind]?.available!==false}
   }
-  return kinds.filter(kind=>!model.operators?.[kind]).flatMap(candidate=>{
+  return available.filter(kind=>!model.operators?.[kind]).flatMap(candidate=>{
     if(conditionMode(candidate)) {
       if(seen.has('condition'))return []
       seen.add('condition')
-      const modes=conditionModes.filter(([kind])=>kinds.includes(kind))
-      const variants=modes.map(([kind])=>describe(kind,conditionName,'condition','Bedingung Bedingte Abbildung Wert Geometrie Skript')).filter(Boolean)
+      const modes=conditionModes.filter(([kind])=>available.includes(kind))
+      const search='Wenn dann sonst Bedingung Bedingte Abbildung '+modes.map(([,label])=>label).join(' ')
+      const variants=modes.map(([kind])=>extras.has(kind)
+        ? {...extras.get(kind),family:'condition',search:search+' '+extras.get(kind).search}
+        : describe(kind,conditionName,'condition',search)).filter(Boolean)
       if(!variants.length)return []
       const selected=variants.find(entry=>entry.kind===operations.condition) || variants[0]
       return [{...selected,variants,modeOptions:modes.filter(([k])=>variants.some(v=>v.kind===k))}]
     }
+    if(extras.has(candidate))return [extras.get(candidate)]
     const family=operatorFamily(mode,candidate)
     if(family && seen.has(family.id)) return []
     if(family) seen.add(family.id)

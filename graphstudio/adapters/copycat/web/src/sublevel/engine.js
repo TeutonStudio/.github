@@ -1,7 +1,7 @@
 import {moduleCatalog,moduleItems,catalog,sides,axis,opposite,add,sub,times,orient,portType} from './catalog.js'
 import {outputDefinition} from './workbench.js'
-import {assemble} from './assembly.js'
-import {operation,inputs as portInputs,output,inputType,directSide,inputSide,sideOutputs,upstream,sourceOfSide,newId} from './block-graph.js'
+import {assemble,planBranches} from './assembly.js'
+import {operation,inputs as portInputs,output,inputType,directSide,inputSide,sideOutputs,upstream,sourceOfSide,newId,validJoinCount,errorSeverities} from './block-graph.js'
 import drill from './drill.json' with {type:'json'}
 
 export const emptyProject=()=>({schema:1,name:'Neues Fahrzeug',params:{},nodes:[],links:[],ports:{},functions:{}})
@@ -129,14 +129,17 @@ export function checkProject(p){
       if(operation(n)){
         if(!validName(n.id)||ids.has(n.id)||!record(n.inputs)||n.block||n.call||n.join||
            n.label!=null&&typeof n.label!=='string'||n.xy&&![n.xy.x,n.xy.y].every(Number.isFinite)||
+           n.blockCount!==undefined&&(n.kind!=='BLOCK_JOIN'||!validJoinCount(n.blockCount))||
            !Object.entries(n.inputs).every(([k,v])=>own(portInputs(n),k)&&validName(v))||
            n.inputSides!=null&&(!record(n.inputSides)||!Object.entries(n.inputSides).every(([key,v])=>
              inputType(n,key)==='Seite'&&n.inputs[key]&&validName(v)))||
-           n.kind==='ERROR'&&(typeof n.message!=='string'||!['boolean','string'].includes(typeof n.when))||
+           n.kind==='ERROR'&&(typeof n.message!=='string'||n.severity!==undefined&&
+             (typeof n.severity!=='string'||!own(errorSeverities,n.severity)))||
+           ['ERROR','BLOCK_IF'].includes(n.kind)&&!['boolean','string'].includes(typeof n.when)||
            n.kind==='BLOCK_SIDE'&&(typeof n.side!=='string'||n.member&&!validName(n.member)||
              n.index!=null&&(!Number.isSafeInteger(n.index)||n.index<0))||
            n.countSource!=null&&(n.kind!=='BLOCK_ROW'||typeof n.countSource!=='string'||!n.countSource||n.inputs.count)||
-           n.conditionSource!=null&&(n.kind!=='ERROR'||typeof n.conditionSource!=='string'||!n.conditionSource)||
+           n.conditionSource!=null&&(!['ERROR','BLOCK_IF'].includes(n.kind)||typeof n.conditionSource!=='string'||!n.conditionSource)||
            n.allowZero!=null&&(n.kind!=='BLOCK_ROW'||typeof n.allowZero!=='boolean')||
            n.placement&&(!own(sides,n.placement.east)||!own(sides,n.placement.up)||axis(n.placement.east)===axis(n.placement.up)||
              !Array.isArray(n.placement.offset)||n.placement.offset.length!==3||!n.placement.offset.every(Number.isSafeInteger))||
@@ -160,8 +163,11 @@ export function checkProject(p){
       checkEquipment(n)
       ids.add(n.id)
     }
+    const blockIds=new Set(d.nodes.filter(n=>output(n)==='Block').map(n=>n.id))
+    for(const n of d.nodes)if(n.kind==='ERROR'&&n.inputs.block&&!blockIds.has(n.inputs.block))
+      fail('Ungültige Baugruppe am Fehlerknoten '+n.id)
     if(d.outputs!=null&&(!Array.isArray(d.outputs)||d.outputs.length>d.nodes.length||
-      !d.outputs.every(id=>ids.has(id)&&output(d.nodes.find(n=>n.id===id))==='Block')))fail('Ungültiger Block am Ergebnis')
+      !d.outputs.every(id=>blockIds.has(id))))fail('Ungültiger Block am Ergebnis')
     const parents=new Map(d.nodes.filter(n=>n.join).map(n=>[n.id,n.join.id]))
     for(const id of parents.keys()){
       const seen=new Set()
@@ -177,38 +183,48 @@ export function checkProject(p){
   return p
 }
 const facePort=(cell,side)=>({side,cell,at:cell.at})
+function conditionValue(n,params,readValue){
+  const raw=typeof n.when==='string'?n.when.trim():n.when
+  const test=n.conditionSource?readValue?.(n.conditionSource):
+    value(typeof raw==='string'&&!raw.startsWith('=')?'='+raw:raw,params)
+  if(n.conditionSource&&test==null)fail('Bedingung aus der Graphkarte fehlt oder kann nicht berechnet werden')
+  if(typeof test!=='boolean')fail('Bedingung muss wahr oder falsch sein')
+  return test
+}
+
 export function solve(project,scope='',inputs={},readValue){
   const errors=[],warnings=[],controls=[],disabled=new Set(),positions={},connections=[],links=[]
-  const failures=new Map()
+  const failures=new Map(),notices=new Map()
   let work=0
   function group(def,params,path,stack,caller=''){
+    // Fatal checks observe their input. Only warnings carry geometry onward.
+    const physical=def.nodes.filter(n=>output(n)!==null)
+    const nodes=new Map(physical.map(n=>[n.id,n]))
+    const plan=planBranches(nodes,n=>conditionValue(n,params,readValue))
     // Check each invocation before evaluating expressions that may be undefined
     // for invalid arguments. A rejected call produces no cells or ports.
     let rejected=false
     for(const n of def.nodes){
-      if(n.kind!=='ERROR')continue
+      if(n.kind!=='ERROR'||plan.skipped.has(n.id)||plan.skipped.has(n.inputs.block))continue
       if(++work>65536)fail('Blockgraph zu groß')
-      const condition=typeof n.when==='string'?n.when.trim():n.when
-      if(!n.conditionSource&&condition==='')continue
-      let message
+      if(!n.conditionSource&&typeof n.when==='string'&&!n.when.trim())continue
+      let message,warning=false
       try{
-        const test=n.conditionSource?readValue?.(n.conditionSource):
-          value(typeof condition==='string'&&!condition.startsWith('=')?'='+condition:condition,params)
-        if(n.conditionSource&&test==null)fail('Bedingung aus der Graphkarte fehlt oder kann nicht berechnet werden')
-        if(typeof test!=='boolean')fail('Bedingung muss wahr oder falsch sein')
-        if(!test)continue
+        if(!conditionValue(n,params,readValue))continue
         message=n.message.trim()||'Ungültiges Argument'
+        warning=n.severity==='warning'
       }catch(error){message='Fehler in der Bedingung · '+error.message}
       const id=caller||n.id
       const context=[path.slice(0,-1),stack.at(-1),n.label].filter(Boolean).join(' · ')
       const detail=context?context+' · '+message:message
-      if(!failures.has(id))failures.set(id,[])
-      failures.get(id).push(detail)
-      errors.push(detail)
-      rejected=true
+      const byNode=warning?notices:failures
+      if(!byNode.has(id))byNode.set(id,[])
+      byNode.get(id).push(detail)
+      if(warning)warnings.push(detail)
+      else {errors.push(detail);rejected=true}
     }
     if(rejected)return {cells:[],ports:{},pending:[],aux:[],row:new Map()}
-    const row=new Map(), active=new Set(), nodes=new Map(def.nodes.map(n=>[n.id,n]))
+    const row=new Map(),active=new Set()
     const endpoint=(id,port)=>place(id)?.ports[port]
     const place=id=>{
       if(!nodes.has(id))fail('Fehlender Hauptanschluss '+id)
@@ -285,9 +301,8 @@ export function solve(project,scope='',inputs={},readValue){
       row.set(id,result)
       return result
     }
-    for(const n of def.nodes)if(!operation(n))place(n.id)
-    const physical=def.nodes.filter(n=>n.kind!=='ERROR')
     const assembly=physical.some(operation)?assemble({...def,nodes:physical},row,path,{
+      place,nodes,plan,
       functions:project.functions,number:raw=>integer(raw,params),readCount:readValue,
       enabled:n=>{
         const active=value(n.when??true,params)
@@ -297,6 +312,7 @@ export function solve(project,scope='',inputs={},readValue){
       errors,disabled,positions,
       spend:amount=>{work+=amount;if(work>65536)fail('Blockgraph zu groß')}
     }):null
+    if(!assembly)for(const n of physical)place(n.id)
     const items=assembly?[assembly]:[...row.values()]
     const ports={}
     for(const [k,p] of Object.entries(def.ports)){
@@ -389,7 +405,7 @@ export function solve(project,scope='',inputs={},readValue){
     }
     if(computer)for(const name of requires)if(!links.some(l=>l.from===path&&l.name===name))controls.push(path+' · Pflichtgerät fehlt: '+name)
   }
-  return {cells,assembly,failures,errors:[...new Set(errors)],warnings:[...new Set(warnings)],controls,disabled,positions,ports,available,links,connections,materials,collisions,mounts}
+  return {cells,assembly,failures,notices,errors:[...new Set(errors)],warnings:[...new Set(warnings)],controls,disabled,positions,ports,available,links,connections,materials,collisions,mounts}
 }
 
 export function referenceDrill(){
@@ -452,7 +468,8 @@ function selectionClosure(d,ids){
     for(const input of upstream(index.get(id)))include(input)
   }
   for(const id of ids)if(output(index.get(id))==='Block'||index.get(id)?.kind==='ERROR')include(id)
-  for(const n of d.nodes)if(n.kind==='BLOCK_JOIN'&&selected.has(n.inputs.left)&&selected.has(n.inputs.right))include(n.id)
+  for(const n of d.nodes)if(n.kind==='BLOCK_JOIN'&&selected.has(n.inputs.left)&&selected.has(n.inputs.right)&&
+    (n.blockCount!==3||selected.has(n.inputs.blockC)))include(n.id)
   return selected
 }
 
@@ -466,12 +483,12 @@ export function extract(project,scope,ids,name,readCount){
   if(!nodes.some(n=>!operation(n)))fail('Zuerst einen Block oder eine Baugruppe auswählen')
   const incoming=nodes.filter(n=>n.join&&!inside(n.join.id))
   if(incoming.length>1)fail('Nur ein Hauptanschluss darf von außen kommen')
-  const {positions,errors,disabled,available}=solve(p,scope,{},readCount)
+  const {positions,errors,disabled,available,assembly}=solve(p,scope,{},readCount)
   if(errors.length)fail(errors[0])
   const root=incoming[0]||nodes.find(n=>!operation(n))
   // Retain local expressions and the reference frame of frozen joins.
   const origin=typed?(nodes.some(n=>n.fixed||n.at?.some(v=>typeof v!=='number'))?zero:root.at):positions[root.id]
-  if(nodes.some(n=>disabled.has(n.id)))fail('Nur aktive Baugruppen auswählen')
+  if(nodes.some(n=>disabled.has(n.id)&&!assembly?.skipped.has(n.id)))fail('Nur aktive Baugruppen auswählen')
   const id='f_'+crypto.randomUUID().slice(0,8)
   const call={id,call:name,at:origin,args:{},xy:root.xy},ports={}
   const expose=(key,side)=>{

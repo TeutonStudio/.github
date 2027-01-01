@@ -5,10 +5,10 @@ import {newCard} from '../src/cards.js'
 import {selectSublevel} from '../src/studio-graph.js'
 import {writeGraph,readGraph} from '../src/model.js'
 import {emptyProject,extract,referenceDrill,solve} from '../src/sublevel/engine.js'
-import {removeParts} from '../src/sublevel/workbench.js'
+import {defaultOutputs,removeParts} from '../src/sublevel/workbench.js'
 import {newBlock,sides,axis,opposite} from '../src/sublevel/catalog.js'
 import {blueprint,controlFile} from '../src/sublevel/export.js'
-import {explicitProject,operator,wire,joinNodes,rowExample,accepts,sideOutputs,setSideOutputs,changeSingleSide,sideHandle,handleFor} from '../src/sublevel/block-graph.js'
+import {explicitProject,operator,wire,joinNodes,rowExample,accepts,sideOutputs,setSideOutputs,changeSingleSide,sideHandle,handleFor,resizeJoin,inputs,nodeSpacing} from '../src/sublevel/block-graph.js'
 
 const block=(id,type='create:shaft')=>newBlock(id,type)
 const project=(...nodes)=>({...emptyProject(),nodes})
@@ -78,6 +78,92 @@ test('all 36 face pairs snap, rotating directional state and axes of the second 
     p.nodes[1]=shaft
     assert.equal(ok(p).cells[1].state.axis,axis(dir))
   }
+})
+
+test('switching from two to three blocks adds the second joint, shrinking removes only that joint',()=>{
+  const j=operator('BLOCK_JOIN','Verbindung',{left:'A',right:'B'})
+  const p=project(block('A'),block('B','create:gearbox'),block('C'),j)
+  const spacing=nodeSpacing(j)
+  setSideOutputs(p,p,'B',['west','up'])
+  setSideOutputs(p,p,'C',['west','down'])
+  wire(p,p,j.id,'sideA','A')
+  wire(p,p,j.id,'sideB','B',sideHandle('west'))
+  const original=structuredClone(j)
+  assert.deepEqual(Object.values(inputs(j)),['Block 1','Seite 1','Seite 2','Block 2'])
+  assert.equal(accepts(p,'C',j.id,'blockC','out'),false)
+  resizeJoin(j,3)
+  assert.deepEqual(Object.values(inputs(j)),['Block 1','Seite 1','Seite 2','Block 2','Seite 3','Seite 4','Block 3'])
+  assert.ok(nodeSpacing(j)>spacing)
+  assert.match(solve(p).errors.join(),/Seite 3 fehlt.*Seite 4 fehlt.*Block 3 fehlt/)
+  assert.equal(accepts(p,'C',j.id,'blockC',sideHandle('west')),false)
+  assert.equal(accepts(p,'B',j.id,'sideBOut','out'),false)
+  wire(p,p,j.id,'sideBOut','B',sideHandle('up'))
+  wire(p,p,j.id,'sideC','C',sideHandle('west'))
+  wire(p,p,j.id,'blockC','C')
+  assert.deepEqual(defaultOutputs(p),[j.id])
+  assert.deepEqual(ok(p).positions.C,[1,1,0])
+  const doc=selectSublevel(newCard())
+  doc.studio.sublevel=p
+  const loaded=readGraph(JSON.parse(JSON.stringify(writeGraph('building',doc))),'building').studio.sublevel
+  assert.deepEqual(loaded,p)
+  assert.deepEqual(geometry(ok(loaded)),geometry(ok(p)))
+  const {project:g,id}=extract(loaded,'',['B'],'Mitte')
+  assert.equal(sideOutputs(byId(g,id),g).length,2)
+  assert.deepEqual(geometry(ok(g)),geometry(ok(p)))
+  resizeJoin(j,2)
+  assert.deepEqual(j.inputs,original.inputs)
+  assert.deepEqual(j.inputSides,original.inputSides)
+  assert.deepEqual(defaultOutputs(p),['C',j.id])
+  resizeJoin(j,3)
+  assert.equal(j.inputs.sideBOut,undefined)
+  assert.equal(j.inputSides.sideC,undefined)
+})
+
+test('the third block follows the selected outlet of the rotated middle row',()=>{
+  const j=operator('BLOCK_JOIN','Chain',{left:'A',sideA:'Start',sideB:'In',right:'R',
+    sideBOut:'Out',sideC:'C',blockC:'C'},{blockCount:3})
+  const p=project(block('A'),side('Start','A','up'),block('B'),side('Out','B'),row('R','B','Out',3),
+    side('In','R','west'),block('C'),j)
+  byId(p,'A').state.axis='y'
+  byId(p,'C').outputSide='east'
+  p.outputs=[j.id]
+  const r=ok(p)
+  assert.deepEqual(r.cells.map(c=>c.at),Array.from({length:5},(_,i)=>[0,i,0]))
+  assert.deepEqual(r.warnings,[])
+  assert.deepEqual(r.connections.map(c=>[c.from,c.to]),[['A','B'],['R[3]/B','C']])
+  assert.equal(r.assembly.sizes.Chain,5)
+  assert.equal(blueprint(p,r,'create').blocks.length,5)
+  assert.equal(blueprint(p,r,'sable').sub_levels[0].blocks.length,5)
+  assert.deepEqual(geometry(ok(extract(p,'',['A','R','C'],'Gruppe').project)),geometry(r))
+  j.fixed=true
+  j.placement=r.assembly.placements.Chain
+  byId(p,'R').count=1
+  assert.deepEqual(ok(p).positions.C,[0,2,0])
+  j.when=false
+  assert.deepEqual(ok(p).cells.map(c=>c.path),['A'])
+})
+
+test('two independent middle faces work even when all blocks share a template',()=>{
+  const j=operator('BLOCK_JOIN','Chain',{left:'W',sideA:'Start',sideB:'In',right:'W',
+    sideBOut:'Turn',sideC:'In',blockC:'W'},{blockCount:3})
+  const p=project(block('W'),side('Start','W'),side('In','W','west'),side('Turn','W','south'),j)
+  assert.deepEqual(ok(p).cells.map(c=>c.at),[[0,0,0],[1,0,0],[1,0,1]])
+  assert.equal(accepts(p,j.id,'Turn','block','out'),false)
+  byId(p,'Turn').side='west'
+  assert.match(solve(p).errors.join(),/Seite 2 und Seite 3/)
+})
+
+test('only two or three blocks are allowed and the second outlet must belong to block 2',()=>{
+  const j=operator('BLOCK_JOIN','Chain',{left:'A',sideA:'A',sideB:'B',right:'B',sideBOut:'A',sideC:'C',blockC:'C'})
+  const p=project(...['A','B','C'].map(id=>({...block(id),outputSide:'east'})),j)
+  for(const size of [null,1,2.5,'3',4,26]){
+    assert.throws(()=>resizeJoin(j,size),/Blockanzahl/)
+    const invalid=operator('BLOCK_JOIN','Invalid',{},{blockCount:size})
+    assert.match(solve(project(invalid)).errors.join(),/Ungültiger Blockoperator/)
+  }
+  assert.match(solve(p).errors.join(),/Ungültiger Blockoperator/)
+  j.blockCount=3
+  assert.match(solve(p).errors.join(),/Seite 3 gehört nicht zu Block 2/)
 })
 
 test('a non-rotatable upright desk reports a conflict and manual placement stays available',()=>{
